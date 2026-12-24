@@ -1,0 +1,20 @@
+# 本地开发/测试产物与密钥不入构建上下文
+.git
+.gitignore
+.github
+.cargo
+target
+dist
+artifacts
+docs
+*.db
+*.db-shm
+*.db-wal
+*.bak
+*.bak*
+.tierbend
+config.yaml
+keys.env
+.env
+*.log
+Tierbend.png
