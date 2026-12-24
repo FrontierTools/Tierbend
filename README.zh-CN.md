@@ -65,26 +65,6 @@ flowchart TD
 
 主 Agent 决定任务交给谁；Tierbend 决定请求由哪个合适的账号处理。官方模型请求走官方渠道，套餐池请求走额度感知调度，两者职责独立，不会擅自将主模型降级。
 
-### 实战：1 : 10+
-
-**官方模型 Token : 套餐池 Token**
-
-在实际开发中，GPT-6.3 担任主 Agent，DeepSeek V4.1 Flash（OpenCode Go 套餐）承担子 Agent 工作，套餐池 Token 用量超过官方模型的十倍。
-
-<p align="center">
-  <img src="assets/tierbend-usage.png" alt="Tierbend 实战用量：聚合套餐池占比 91%" width="100%">
-</p>
-
-<p align="center"><sub>实际开发用量 · Codex 筛选口径下，聚合套餐池占比 91%。此为 Token 用量比例，非实际费用降幅。</sub></p>
-
-| 角色 | 模型 | 职责 |
-| :--- | :--- | :--- |
-| 主 Agent | GPT-6.3 | 规划、决策、裁决 |
-| 执行 Agent | DeepSeek V4.1 Flash | 实施、自检、修复 |
-| 验收 Agent | DeepSeek V4.1 Flash | 独立验收、复验 |
-
-这是实战推荐组合，并非品牌绑定。模型与套餐可以根据能力、预算及客户端支持情况更换。
-
 ### 提示词配置
 
 **Tierbend 管模型，Easyharness-Tierbend 管分工。**
@@ -104,6 +84,26 @@ flowchart TD
 - 按任务复杂度决定思考和验证范围；满足验收条件即交付。
 
 完整版提示词：[中文](prompts/easyharness-tierbend.zh-CN.md) · [English](prompts/easyharness-tierbend.md)。
+
+### 实战：1 : 10+
+
+**官方模型 Token : 套餐池 Token**
+
+在实际开发中，GPT-6.3 担任主 Agent，DeepSeek V4.1 Flash（OpenCode Go 套餐）承担子 Agent 工作，套餐池 Token 用量超过官方模型的十倍。
+
+<p align="center">
+  <img src="assets/tierbend-usage.png" alt="Tierbend 实战用量：聚合套餐池占比 91%" width="100%">
+</p>
+
+<p align="center"><sub>实际开发用量 · Codex 筛选口径下，聚合套餐池占比 91%。此为 Token 用量比例，非实际费用降幅。</sub></p>
+
+| 角色 | 模型 | 职责 |
+| :--- | :--- | :--- |
+| 主 Agent | GPT-6.3 | 规划、决策、裁决 |
+| 执行 Agent | DeepSeek V4.1 Flash | 实施、自检、修复 |
+| 验收 Agent | DeepSeek V4.1 Flash | 独立验收、复验 |
+
+这是实战推荐组合，并非品牌绑定。模型与套餐可以根据能力、预算及客户端支持情况更换。
 
 <details>
 <summary><strong>客户端兼容性与官方直通说明</strong></summary>
