@@ -78,12 +78,22 @@ flowchart TD
 
 保留已有项目约束，新增会话加载规则。不要覆盖其他客户端的专用协作规则。提示词遵循以下分工原则：
 
-- 主 Agent 负责规划、委派和最终裁决，不包揽实施。
-- 执行 Agent 在目标、边界与验收条件内自行实施、自检和修复。
-- 需要独立验收的改动交由另一个子 Agent 检验证据，修复后复验。
-- 按任务复杂度决定思考和验证范围；满足验收条件即交付。
+<details>
+<summary><strong>复制项目提示词</strong></summary>
 
-完整版提示词：[中文](prompts/easyharness-tierbend.zh-CN.md) · [English](prompts/easyharness-tierbend.md)。
+```markdown
+# Easyharness-Tierbend
+
+- 主 Agent 负责意图理解、规划、任务分派与最终裁决；实施工作交给使用已配置套餐模型的原生子 Agent。
+- 任务明确目标、边界、交付物与可验证的验收条件，不限定实现思路。重大设计决策、阻塞和验收争议由主 Agent 处理。
+- 执行 Agent 自主实施、自检和修复。需要独立验收的改动由另一子 Agent 按原始验收条件检查；执行 Agent 修复后复验，主 Agent 不重复劳动。
+- 思考深度、上下文范围与验证范围由任务决定，而非项目规模。简单可逆任务直接局部实施并验证。
+- 实质变化与关键决策写回现有项目记忆，不重复建档、不反复汇报。满足验收条件即交付。
+```
+
+</details>
+
+完整版提示词：[`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md) · [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md)。
 
 ### 实战：1 : 10+
 
