@@ -65,26 +65,6 @@ flowchart TD
 
 The lead agent decides who does the work. Tierbend decides which eligible account handles a request. Official requests stay on the official channel; pool requests use quota-aware scheduling. The lead model is never silently downgraded.
 
-### In practice: 1 : 10+
-
-**Official-model tokens : subscription-pool tokens**
-
-In actual development work, GPT-6.3 leads while DeepSeek V4.1 Flash (OpenCode Go subscription) powers its subagents. The pool has processed more than ten times the official model's token volume.
-
-<p align="center">
-  <img src="assets/tierbend-usage.png" alt="Tierbend usage dashboard showing 91% aggregation usage" width="100%">
-</p>
-
-<p align="center"><sub>Actual development usage · 91% aggregation share in the displayed Codex-filtered view. This is a token ratio, not a measured reduction in spending.</sub></p>
-
-| Role | Model | Responsibility |
-| :--- | :--- | :--- |
-| Lead agent | GPT-6.3 | Planning, decisions, arbitration |
-| Execution agent | DeepSeek V4.1 Flash | Implementation, self-checks, fixes |
-| Acceptance agent | DeepSeek V4.1 Flash | Independent acceptance, re-verification |
-
-This is a recommended pairing, not a vendor lock-in. Choose models and subscriptions according to their capabilities, budget and client support.
-
 ### Agent instructions
 
 **Tierbend routes models. Easyharness-Tierbend divides the work.**
@@ -104,6 +84,26 @@ Preserve existing project constraints and start a new session to load the instru
 - Match reasoning and verification scope to the task. Deliver once acceptance criteria are met.
 
 Full instructions: [English](prompts/easyharness-tierbend.md) · [简体中文](prompts/easyharness-tierbend.zh-CN.md).
+
+### In practice: 1 : 10+
+
+**Official-model tokens : subscription-pool tokens**
+
+In actual development work, GPT-6.3 leads while DeepSeek V4.1 Flash (OpenCode Go subscription) powers its subagents. The pool has processed more than ten times the official model's token volume.
+
+<p align="center">
+  <img src="assets/tierbend-usage.png" alt="Tierbend usage dashboard showing 91% aggregation usage" width="100%">
+</p>
+
+<p align="center"><sub>Actual development usage · 91% aggregation share in the displayed Codex-filtered view. This is a token ratio, not a measured reduction in spending.</sub></p>
+
+| Role | Model | Responsibility |
+| :--- | :--- | :--- |
+| Lead agent | GPT-6.3 | Planning, decisions, arbitration |
+| Execution agent | DeepSeek V4.1 Flash | Implementation, self-checks, fixes |
+| Acceptance agent | DeepSeek V4.1 Flash | Independent acceptance, re-verification |
+
+This is a recommended pairing, not a vendor lock-in. Choose models and subscriptions according to their capabilities, budget and client support.
 
 <details>
 <summary><strong>Client compatibility and official passthrough</strong></summary>
