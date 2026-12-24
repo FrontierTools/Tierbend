@@ -78,12 +78,22 @@ Add [the Easyharness-Tierbend instructions](prompts/easyharness-tierbend.md) to 
 
 Preserve existing project constraints and start a new session to load the instructions. Keep client-specific workflows separate when multiple agents share a project. The workflow follows four principles:
 
-- The lead owns planning, delegation and final decisions, not routine implementation.
-- Execution agents implement, self-check and fix work within the agreed goal, scope and acceptance criteria.
-- Changes requiring independent review go to a separate acceptance agent; defects are fixed and re-verified.
-- Match reasoning and verification scope to the task. Deliver once acceptance criteria are met.
+<details>
+<summary><strong>Copy project instructions</strong></summary>
 
-Full instructions: [English](prompts/easyharness-tierbend.md) · [简体中文](prompts/easyharness-tierbend.zh-CN.md).
+```markdown
+# Easyharness-Tierbend
+
+- The lead agent owns intent, planning, task delegation and final decisions. Delegate implementation to native subagents using the configured subscription-pool model.
+- Define each task's goal, scope, deliverables and verifiable acceptance criteria without prescribing the implementation. Escalate major design decisions, blockers and disputed results to the lead.
+- Execution agents own implementation, self-checks and fixes. Changes requiring independent acceptance are reviewed by a separate subagent against the original criteria. The executor fixes defects for re-verification; the lead does not repeat routine work.
+- Match reasoning depth, context and verification scope to the task, not the size of the repository. Small reversible tasks need only scoped implementation and targeted verification.
+- Write significant changes and key decisions back to existing project memory. Avoid duplicate records and repetitive reporting. Deliver once acceptance criteria are met.
+```
+
+</details>
+
+Full instructions: [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md) · [`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md).
 
 ### In practice: 1 : 10+
 
