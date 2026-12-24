@@ -1562,7 +1562,8 @@ async fn aggregation_account_selection_filters_scheduling() {
         .unwrap();
     assert_eq!(resp.status(), 400);
     let body: Value = resp.json().await.unwrap();
-    assert!(body["error"]["message"].as_str().unwrap().contains("聚合"), "{body}");
+    assert_eq!(body["error"]["code"], "override_not_in_aggregation", "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("Go-1"), "{body}");
 
     // 默认聚合仍可使用 Go-1
     let resp = admin
