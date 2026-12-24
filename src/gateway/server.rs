@@ -30,11 +30,11 @@ use crate::translate::{self, ChatStreamTranslator, ResponsesToAnthropicStream, S
 use crate::upstream;
 use crate::usage::{raw_cost, uncached_input, weighted_units, TokenUsage};
 
-const INDEX_HTML: &str = include_str!("../web/index.html");
-const APP_CSS: &str = include_str!("../web/app.css");
-const APP_JS: &str = include_str!("../web/app.js");
-const I18N_EN_JSON: &str = include_str!("../web/i18n_en.json");
-const PRESETS_YAML: &str = include_str!("../presets.yaml");
+const INDEX_HTML: &str = include_str!("../../web/index.html");
+const APP_CSS: &str = include_str!("../../web/app.css");
+const APP_JS: &str = include_str!("../../web/app.js");
+const I18N_EN_JSON: &str = include_str!("../../web/i18n_en.json");
+const PRESETS_YAML: &str = include_str!("../../assets/config/presets.yaml");
 
 #[derive(Clone)]
 pub struct AppState {
@@ -221,90 +221,90 @@ pub fn router(state: SharedState) -> Router {
 
 async fn logo_asset(Path(file): Path<String>) -> Response {
     let (content_type, bytes): (&'static str, &'static [u8]) = match file.as_str() {
-        "tierbend.png" => ("image/png", include_bytes!("../web/logos/tierbend.png")),
+        "tierbend.png" => ("image/png", include_bytes!("../../web/logos/tierbend.png")),
         "claude.svg" | "claude-desktop.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/claude.svg"),
+            include_bytes!("../../web/logos/claude.svg"),
         ),
-        "codex.svg" => ("image/svg+xml; charset=utf-8", include_bytes!("../web/logos/codex.svg")),
-        "openai.svg" => ("image/svg+xml; charset=utf-8", include_bytes!("../web/logos/openai.svg")),
+        "codex.svg" => ("image/svg+xml; charset=utf-8", include_bytes!("../../web/logos/codex.svg")),
+        "openai.svg" => ("image/svg+xml; charset=utf-8", include_bytes!("../../web/logos/openai.svg")),
         "antigravity.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/antigravity.svg"),
+            include_bytes!("../../web/logos/antigravity.svg"),
         ),
         "provider-deepseek.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-deepseek.svg"),
+            include_bytes!("../../web/logos/provider-deepseek.svg"),
         ),
         "provider-opencode-go.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-opencode-go.svg"),
+            include_bytes!("../../web/logos/provider-opencode-go.svg"),
         ),
         "provider-openai.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-openai.svg"),
+            include_bytes!("../../web/logos/provider-openai.svg"),
         ),
         "provider-zhipu.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-zhipu.svg"),
+            include_bytes!("../../web/logos/provider-zhipu.svg"),
         ),
         "provider-kimi.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-kimi.svg"),
+            include_bytes!("../../web/logos/provider-kimi.svg"),
         ),
         "provider-minimax.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-minimax.svg"),
+            include_bytes!("../../web/logos/provider-minimax.svg"),
         ),
         "provider-siliconflow.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-siliconflow.svg"),
+            include_bytes!("../../web/logos/provider-siliconflow.svg"),
         ),
         "provider-openrouter.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-openrouter.svg"),
+            include_bytes!("../../web/logos/provider-openrouter.svg"),
         ),
         "provider-stepfun.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-stepfun.svg"),
+            include_bytes!("../../web/logos/provider-stepfun.svg"),
         ),
         "provider-xiaomi-mimo.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-xiaomi-mimo.svg"),
+            include_bytes!("../../web/logos/provider-xiaomi-mimo.svg"),
         ),
         "provider-volcengine.png" => (
             "image/png",
-            include_bytes!("../web/logos/provider-volcengine.png"),
+            include_bytes!("../../web/logos/provider-volcengine.png"),
         ),
         "provider-ollama-cloud.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-ollama-cloud.svg"),
+            include_bytes!("../../web/logos/provider-ollama-cloud.svg"),
         ),
         "provider-ppio.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-ppio.svg"),
+            include_bytes!("../../web/logos/provider-ppio.svg"),
         ),
         "provider-qwen.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-qwen.svg"),
+            include_bytes!("../../web/logos/provider-qwen.svg"),
         ),
         "provider-novita.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-novita.svg"),
+            include_bytes!("../../web/logos/provider-novita.svg"),
         ),
         "provider-anthropic.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-anthropic.svg"),
+            include_bytes!("../../web/logos/provider-anthropic.svg"),
         ),
         "provider-github-copilot.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-github-copilot.svg"),
+            include_bytes!("../../web/logos/provider-github-copilot.svg"),
         ),
         "provider-command-code.svg" => (
             "image/svg+xml; charset=utf-8",
-            include_bytes!("../web/logos/provider-command-code.svg"),
+            include_bytes!("../../web/logos/provider-command-code.svg"),
         ),
-        "provider-88api.png" => ("image/png", include_bytes!("../web/logos/provider-88api.png")),
+        "provider-88api.png" => ("image/png", include_bytes!("../../web/logos/provider-88api.png")),
         _ => return (StatusCode::NOT_FOUND, "not found").into_response(),
     };
     let mut resp = Response::new(Body::from(bytes));

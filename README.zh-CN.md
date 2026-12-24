@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Tierbend.png" alt="Tierbend" width="112">
+  <img src="assets/brand/Tierbend.png" alt="Tierbend" width="112">
 </p>
 
 <h1 align="center">Tierbend</h1>
@@ -159,6 +159,8 @@ Tierbend 配置 Codex 模型目录及默认子模型，无需将主模型替换�
 
 - 主智能体负责意图理解、规划、任务分派与最终裁决。实施工作
   交给使用已配置套餐模型的原生子智能体。
+- 先读项目地图（`AGENTS.md` 或模块入口），按地图定位最小文件集
+  合再读代码；不要一上来就全仓扫描或做无关的全局审查。
 - 任务明确目标、边界、交付物与可验证的验收条件，不限定实现
   思路。重大设计决策、阻塞和验收争议由主智能体处理。
 - 执行智能体自主实施、自检与修复。需独立验收的改动由另一
@@ -183,7 +185,7 @@ Tierbend 配置 Codex 模型目录及默认子模型，无需将主模型替换�
 
 - Tierbend 不提供付费模型额度。供应商账号、凭据、套餐资格由使用者自行准备。
 - Windows 默认数据目录为 `%APPDATA%\Tierbend\`，Docker 为 `/data`。不要公开密钥、配置备份和请求数据库。
-- 不同供应商和客户端的接入验证程度有所差异，请参阅[供应商预设](presets.yaml)及 [Agent 接入清单](agents/)。
+- 不同供应商和客户端的接入验证程度有所差异，请参阅[供应商预设](assets/config/presets.yaml)及 [Agent 接入清单](assets/agents/)。
 - 协作提示词文件位于 [`prompts/`](prompts/)（Easyharness-Tierbend，中英文两份）。
 - 欢迎提交 Issue 与 PR。贡献代码前请运行 `cargo test --no-default-features`，提交诊断信息时注意脱敏。
 

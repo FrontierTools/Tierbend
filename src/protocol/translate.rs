@@ -2988,7 +2988,7 @@ mod tests {
     fn preset_reasoning_levels_fallback_and_chat_effort_aliases() {
         let mut p = provider(crate::config::Wire::Chat);
         p.name = "opencode-go".into();
-        // 未显式声明档位时按 presets.yaml 预设回落
+        // 未显式声明档位时按 assets/config/presets.yaml 预设回落
         assert_eq!(p.effective_reasoning_levels(), vec!["low", "high", "max"]);
         assert_eq!(p.clamp_reasoning_effort("medium").as_deref(), Some("high"));
         assert_eq!(p.clamp_reasoning_effort("xhigh").as_deref(), Some("max"));

@@ -1,6 +1,6 @@
 //! 配置化 Agent 接入：每个 Agent 一个 YAML 注入清单（目标文件 + 写入字段）。
 //!
-//! 设计目标：新增/修改 Agent 接入方式只改 `agents/*.yaml`，不改程序主体。
+//! 设计目标：新增/修改 Agent 接入方式只改 `assets/agents/*.yaml`，不改程序主体。
 //! 启用前快照目标文件原文到 `.tierbend/agents.json`，停用按快照恢复。
 
 use std::collections::BTreeMap;
@@ -15,24 +15,24 @@ use toml_edit::{DocumentMut, Item, Table, Value as TomlValue};
 use crate::config::Config;
 
 pub const BUILTIN_AGENTS: &[(&str, &str)] = &[
-    ("claude-code", include_str!("../agents/claude-code.yaml")),
-    ("claude-desktop", include_str!("../agents/claude-desktop.yaml")),
-    ("codex", include_str!("../agents/codex.yaml")),
-    ("antigravity", include_str!("../agents/antigravity.yaml")),
-    ("grokbuild", include_str!("../agents/grokbuild.yaml")),
-    ("opencode", include_str!("../agents/opencode.yaml")),
-    ("openclaw", include_str!("../agents/openclaw.yaml")),
-    ("hermes", include_str!("../agents/hermes.yaml")),
-    ("pi", include_str!("../agents/pi.yaml")),
-    ("mcode", include_str!("../agents/mcode.yaml")),
-    ("kimi", include_str!("../agents/kimi.yaml")),
-    ("dsh", include_str!("../agents/dsh.yaml")),
-    ("omp", include_str!("../agents/omp.yaml")),
-    ("copilot", include_str!("../agents/copilot.yaml")),
-    ("workbuddy", include_str!("../agents/workbuddy.yaml")),
-    ("codebuddy", include_str!("../agents/codebuddy.yaml")),
-    ("zcode", include_str!("../agents/zcode.yaml")),
-    ("qoder", include_str!("../agents/qoder.yaml")),
+    ("claude-code", include_str!("../../assets/agents/claude-code.yaml")),
+    ("claude-desktop", include_str!("../../assets/agents/claude-desktop.yaml")),
+    ("codex", include_str!("../../assets/agents/codex.yaml")),
+    ("antigravity", include_str!("../../assets/agents/antigravity.yaml")),
+    ("grokbuild", include_str!("../../assets/agents/grokbuild.yaml")),
+    ("opencode", include_str!("../../assets/agents/opencode.yaml")),
+    ("openclaw", include_str!("../../assets/agents/openclaw.yaml")),
+    ("hermes", include_str!("../../assets/agents/hermes.yaml")),
+    ("pi", include_str!("../../assets/agents/pi.yaml")),
+    ("mcode", include_str!("../../assets/agents/mcode.yaml")),
+    ("kimi", include_str!("../../assets/agents/kimi.yaml")),
+    ("dsh", include_str!("../../assets/agents/dsh.yaml")),
+    ("omp", include_str!("../../assets/agents/omp.yaml")),
+    ("copilot", include_str!("../../assets/agents/copilot.yaml")),
+    ("workbuddy", include_str!("../../assets/agents/workbuddy.yaml")),
+    ("codebuddy", include_str!("../../assets/agents/codebuddy.yaml")),
+    ("zcode", include_str!("../../assets/agents/zcode.yaml")),
+    ("qoder", include_str!("../../assets/agents/qoder.yaml")),
 ];
 
 /// Claude 配置页槽位下拉的「跟随聚合默认模型」哨兵值。

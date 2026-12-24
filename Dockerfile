@@ -21,16 +21,14 @@ ENV CARGO_BUILD_JOBS=2
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY web ./web
-COPY agents ./agents
 COPY assets ./assets
-COPY presets.yaml ./presets.yaml
 
 # CLI/library build only (no Tauri desktop dependencies)
 RUN cargo build --release --no-default-features --locked \
     && mkdir -p /out \
     && cp target/release/tierbend /out/tierbend \
-    && cp -r agents /out/agents \
-    && cp presets.yaml /out/presets.yaml
+    && cp -r assets/agents /out/agents \
+    && cp assets/config/presets.yaml /out/presets.yaml
 
 # ---------- runtime stage ----------
 FROM ${RUNTIME_IMAGE} AS runtime
