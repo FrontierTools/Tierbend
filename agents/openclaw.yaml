@@ -1,0 +1,9 @@
+id: openclaw
+name: OpenClaw
+protocol: openai
+logo: provider-openrouter.svg
+summary: 在 ~/.openclaw/openclaw.json 的 models.providers.tierbend 写入 OpenAI 兼容供应商与聚合模型表；在 OpenClaw 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.openclaw/openclaw.json"
+    format: json5
+    inject: [openclaw_provider]

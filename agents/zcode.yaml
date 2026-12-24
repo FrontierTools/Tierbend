@@ -1,0 +1,9 @@
+id: zcode
+name: ZCode
+protocol: openai
+logo: provider-zhipu.svg
+summary: 在 ~/.zcode/v2/provider_config.json 的 providerRules 写入 tierbend 个人供应商规则与聚合模型；在 ZCode 内选择 Tierbend 模型。
+targets:
+  - path: "{home}/.zcode/v2/provider_config.json"
+    format: json
+    inject: [zcode_provider]

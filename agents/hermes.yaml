@@ -1,0 +1,9 @@
+id: hermes
+name: Hermes
+protocol: openai
+logo: provider-openrouter.svg
+summary: 在 ~/.hermes/config.yaml 的 custom_providers 写入 tierbend 自定义供应商（chat_completions）与聚合模型表；在 Hermes 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.hermes/config.yaml"
+    format: yaml
+    inject: [hermes_provider]

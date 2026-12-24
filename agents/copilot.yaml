@@ -1,0 +1,9 @@
+id: copilot
+name: GitHub Copilot CLI
+protocol: openai
+logo: provider-github-copilot.svg
+summary: 在 ~/.copilot/providers.json 写入 tierbend BYOK 供应商与聚合模型表；Copilot CLI /model 中显示为 tierbend/<模型>。
+targets:
+  - path: "{home}/.copilot/providers.json"
+    format: json
+    inject: [copilot_provider]

@@ -1,0 +1,10 @@
+id: omp
+name: Oh My Pi
+protocol: openai
+logo: provider-openai.svg
+summary: 在 ~/.omp/agent/models.yml 的 providers.tierbend 写入 OpenAI 兼容供应商与聚合模型表；在 Oh My Pi 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.omp/agent/models.yml"
+    path_candidates: ["{home}/.omp/agent/models.yaml"]
+    format: yaml
+    inject: [omp_provider]

@@ -1,0 +1,12 @@
+target/
+*.db
+*.db-shm
+*.db-wal
+.tierbend/
+*.bak
+*.bak*
+keys.env
+.env
+config.yaml
+dist/
+*.log

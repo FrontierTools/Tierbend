@@ -1,0 +1,20 @@
+id: codex
+name: Codex
+protocol: responses
+logo: codex.svg
+base: v1
+config_fields: [context_window]
+summary: 主模型保留 ChatGPT 官方登录（官方请求经本机网关直接转发，不进入池子调度）；池内路由别名注册进 /model 并可设为子智能体默认模型。
+targets:
+  - path: "{home}/.codex/config.toml"
+    format: toml
+    unset:
+      - model_provider
+      - model_providers.tierbend
+      - features.multi_agent_v2
+    set:
+      openai_base_url: "{v1_url}"
+      model_catalog_json: "{catalog_path}"
+      agents.default_subagent_model: "{default_model}"
+  - path: "{home}/.codex/tierbend-model-catalog.json"
+    format: codex_catalog

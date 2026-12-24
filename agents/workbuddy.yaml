@@ -1,0 +1,12 @@
+id: workbuddy
+name: WorkBuddy
+protocol: openai
+logo: provider-qwen.svg
+summary: 在 WorkBuddy 的 models.json 写入当前聚合模型条目（OpenAI Chat Completions 完整地址）；在模型选择器选择 Tierbend 模型。
+targets:
+  - path: "{home}/.workbuddy/models.json"
+    format: json
+    inject: [workbuddy_provider]
+  - path: "{home}/.workbuddy-ai/models.json"
+    format: json
+    inject: [workbuddy_provider]

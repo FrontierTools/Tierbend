@@ -1,0 +1,12 @@
+id: qoder
+name: Qoder CLI
+protocol: openai
+logo: provider-qwen.svg
+summary: 在 Qoder 国内/国际版 settings.json 的 providers.tierbend 写入 OpenAI 兼容供应商与聚合模型表；在 Qoder 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.qoder/settings.json"
+    format: json5
+    inject: [qoder_provider]
+  - path: "{home}/.qoder-cn/settings.json"
+    format: json5
+    inject: [qoder_provider]
