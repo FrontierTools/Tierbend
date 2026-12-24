@@ -986,9 +986,9 @@ async fn fetch_codex_item(network: &NetworkManager, codex_dir: &Path, now: i64) 
 
 // ================================================================ 聚合入口
 
-fn comparison_for(store: &Store, app: &str, now: i64) -> Value {
+fn comparison_for(store: &Store, apps: &[&str], now: i64) -> Value {
     let since = now - 7 * 86_400;
-    let c = store.usage_comparison_since(app, since);
+    let c = store.usage_comparison_since_apps(apps, since);
     let native_tokens = c.get("native_tokens").and_then(Value::as_u64).unwrap_or(0);
     let pool_tokens = c.get("pool_tokens").and_then(Value::as_u64).unwrap_or(0);
     let total = native_tokens.saturating_add(pool_tokens);
@@ -1087,8 +1087,8 @@ pub async fn official_quota_payload(
         fetch_codex_item(network, &codex_dir, now),
         fetch_claude_item(network, &claude_dir, now),
     );
-    codex_item["comparison"] = comparison_for(store, "Codex", now);
-    claude_item["comparison"] = comparison_for(store, "Claude Code", now);
+    codex_item["comparison"] = comparison_for(store, &["Codex"], now);
+    claude_item["comparison"] = comparison_for(store, &["Claude Code", "Claude Desktop"], now);
     json!({
         "generated_at": now,
         "comparison_days": 7,

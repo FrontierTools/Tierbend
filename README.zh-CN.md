@@ -62,6 +62,7 @@ flowchart TD
 - **统一入口**：兼容 OpenAI Responses、Chat Completions、Anthropic Messages，聚合多个供应商、多种模型和多个账号。
 - **套餐调度**：综合周期额度、用量进度、并发与可用性调度请求，支持限流、冷却和故障转移，让已购额度得到充分利用。
 - **Agent 接入**：内置 18 份接入清单，覆盖 Codex、Claude Code、OpenCode、ZCode 等。接入前预览配置变更，按需备份和恢复；Claude Desktop、Antigravity 为实验性接入。
+- **Claude Code / Claude Desktop 的 Tierbend 模式（v0.3.43）**：内置官方 Claude 模型保持可见，经本机回环网关透明直通 Anthropic；聚合池模型用独立命名追加（Claude Code 为 `tb-claude-<别名>[1m]`，Claude Desktop 为 `claude-fable-tb-<6位数字>`，显示为 `供应商 / 模型`），走池子调度。Claude Code 的子 Agent 默认使用池内模型（`CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`）；Claude Desktop 的子 Agent 跟随主模型，不支持单独绑定。Tierbend 不保存、不刷新、不管理 Anthropic 凭据：官方请求仅临时只读本机 `~/.claude/.credentials.json` 的 accessToken 用于该次转发（不落盘、不进日志）；缺凭据直接返回 401，绝不回落池子。官方直通仅在本机回环监听（`127.0.0.1` / `localhost` / `::1`）下允许，否则 403。Claude Desktop 修改后需完全重启才生效。
 - **用量可见**：查看实际模型、渠道、Token、套餐进度、重试链路与成本估算。
 
 ## How to use
@@ -159,6 +160,7 @@ Dashboard Token 用于管理面板登录，Client Key 用于模型请求认证�
 ## Notes
 
 - Tierbend 不提供模型额度。请使用已获授权的供应商账号及套餐。
+- Claude Code / Claude Desktop 的官方直通按次只读本机 Claude 登录凭据，Tierbend 不保存、不刷新、不管理该凭据；Claude Desktop 子 Agent 跟随主模型，启用 Tierbend 模式后需完全重启 Desktop 生效。
 - 数据目录：Windows 为 `%APPDATA%\Tierbend\`，Docker 为 `/data`。请勿公开密钥、配置备份与请求数据库。
 - [供应商预设](assets/config/presets.yaml) · [Agent 接入清单](assets/agents/) · [Issues](https://github.com/FrontierTools/Tierbend/issues)
 - 协作提示词文件：[`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md) · [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md)

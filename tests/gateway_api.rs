@@ -1335,13 +1335,26 @@ aggregations:
         .unwrap();
     let cc: Value = serde_json::from_str(&std::fs::read_to_string(home.join(".claude/settings.json")).unwrap()).unwrap();
     assert_eq!(cc["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:0/agg/cheap");
-    assert_eq!(cc["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-ds");
-    assert_eq!(cc["env"]["ANTHROPIC_SMALL_FAST_MODEL"], "claude-haiku-5-5[1m]");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_SONNET_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_OPUS_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_FABLE_MODEL").is_none(), "{cc}");
+    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-ds[1m]");
+    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
+    for key in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
+    let cc_picker = cc["modelPicker"]["options"].as_array().unwrap();
+    assert_eq!(cc_picker.len(), 1, "{cc}");
+    assert_eq!(cc_picker[0]["model"], "tb-claude-m-ds[1m]");
+    assert_eq!(cc_picker[0]["label"], "m-ds（ds）");
+    assert_eq!(cc_picker[0]["description"], "ds · upstream-chat · 1M");
+    assert_eq!(cc_picker[0]["behavesAs"], "claude-sonnet-5-5");
 
     runtime
         .enable_with_aggregation(&cfg, "claude-desktop", None, Some("cheap"))
@@ -1356,9 +1369,14 @@ aggregations:
     .unwrap();
     assert_eq!(desktop["inferenceGatewayBaseUrl"], "http://127.0.0.1:0/agg/cheap");
     let dm = desktop["inferenceModels"].as_array().unwrap();
-    assert_eq!(dm.len(), 1);
-    assert_eq!(dm[0]["labelOverride"], "m-ds");
-    assert_eq!(dm[0]["name"], tierbend::agents::claude_desktop_model_id("m-ds", "claude-haiku-5-5"));
+    // 官方 6 个模型在前 + 1 个池模型 m-ds
+    assert_eq!(dm.len(), 7, "{desktop}");
+    assert_eq!(dm[0]["name"], "claude-opus-5-6");
+    assert_eq!(dm[5]["name"], "claude-haiku-5-5");
+    assert_eq!(dm[6]["labelOverride"], "ds / m-ds");
+    assert_eq!(dm[6]["name"], tierbend::agents::claude_desktop_agg_id("m-ds"));
+    assert_eq!(dm[6]["supports1m"], true);
+    assert_eq!(dm[6]["prefer1m"], true);
 
     runtime
         .enable_with_aggregation(&cfg, "antigravity", None, Some("cheap"))
@@ -1810,4 +1828,321 @@ async fn config_api_updates_ui_language_and_exposes_effective_language() {
         .await
         .unwrap();
     assert!(dict.contains("\"供应商\": \"Providers\""), "{}", &dict[..dict.len().min(200)]);
+}
+
+// ---------------- Claude 官方透明直通 ----------------
+
+fn write_fake_claude_credentials(home: &std::path::Path, token: &str, expires_at_ms: i64) {
+    let dir = home.join(".claude");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(".credentials.json"),
+        json!({
+            "claudeAiOauth": {
+                "accessToken": token,
+                "refreshToken": "fake-refresh",
+                "expiresAt": expires_at_ms,
+                "scopes": ["user:inference"]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+fn future_ms() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    now + 3_600_000
+}
+
+fn past_ms() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    now - 3_600_000
+}
+
+#[tokio::test]
+async fn claude_official_messages_forwards_with_local_token_and_logs() {
+    let _lock = official_base_test_lock().lock().await;
+    let fake = start_fake().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    write_fake_claude_credentials(&home, "claude-access-token", future_ms());
+    let _env = ClaudeOfficialBaseEnvGuard::set(&format!("http://127.0.0.1:{fake}/official"));
+    let cfg_path = tmp.path().join("config.yaml");
+    let cfg_yaml = base_cfg(&providers_go_ds(fake), two_routes(), "", "m-resp");
+    std::fs::write(&cfg_path, &cfg_yaml).unwrap();
+    let cfg = config::load(&cfg_path).unwrap();
+    let runtime = AgentRuntime::new(&cfg)
+        .with_home(home.clone())
+        .with_adapters_dir(tmp.path().join("missing"))
+        .with_localappdata(tmp.path().join("local"))
+        .with_appdata(tmp.path().join("roaming"))
+        .with_state_path(tmp.path().join("state/agents.json"));
+    let proxy = spawn_proxy_with_agents(&cfg_yaml, runtime).await;
+    CAPTURED_OFFICIAL_HEADERS.lock().unwrap().clear();
+    let client = http();
+
+    // 非流：200 官方 JSON 原样透传，响应头带 x-tierbend-path: official
+    let resp = client
+        .post(url(&proxy, "/v1/messages?beta=true"))
+        .bearer_auth("test-key")
+        .header("anthropic-version", "2023-06-01")
+        .header("anthropic-beta", "prompt-caching-2024-07-31")
+        .header("user-agent", "claude-cli/2.1.355 (external, sdk-cli)")
+        .header("x-app", "cli")
+        .json(&json!({
+            "model": "claude-sonnet-5-5",
+            "max_tokens": 64,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body_text = resp.text().await.unwrap();
+    assert_eq!(status, 200, "body={body_text}");
+    let body: Value = serde_json::from_str(&body_text).unwrap();
+    assert_eq!(body["type"], "message");
+    assert_eq!(body["content"][0]["text"], "official-ok");
+    assert_eq!(body["model"], "claude-sonnet-5-5");
+
+    // 流式：SSE 原样透传
+    let resp = client
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .header("anthropic-version", "2023-06-01")
+        .header("user-agent", "claude-cli/2.1.355 (external, sdk-cli)")
+        .header("x-app", "cli")
+        .json(&json!({
+            "model": "claude-opus-5-6[1m]",
+            "max_tokens": 64,
+            "stream": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("x-tierbend-path").unwrap(), "official");
+    let sse = resp.text().await.unwrap();
+    assert!(sse.contains("event: message_start"), "{sse}");
+    assert!(sse.contains("official-ok"), "{sse}");
+    assert!(sse.contains("message_stop"), "{sse}");
+
+    // 假上游捕获的请求头：Bearer 本机 token、beta 含 oauth-2025-04-20（保留其余 beta）、无 x-api-key
+    let captured = CAPTURED_OFFICIAL_HEADERS.lock().unwrap().clone();
+    assert_eq!(captured.len(), 2, "{captured:?}");
+    for headers in &captured {
+        assert_eq!(
+            headers.get("authorization").map(String::as_str),
+            Some("Bearer claude-access-token"),
+            "{headers:?}"
+        );
+        assert!(headers.get("x-api-key").is_none(), "{headers:?}");
+        let beta = headers.get("anthropic-beta").map(String::as_str).unwrap_or("");
+        assert!(beta.contains("oauth-2025-04-20"), "{headers:?}");
+    }
+    let first_beta = captured[0].get("anthropic-beta").cloned().unwrap_or_default();
+    assert!(first_beta.contains("prompt-caching-2024-07-31"), "{first_beta}");
+    assert_eq!(
+        captured[1].get("anthropic-version").map(String::as_str),
+        Some("2023-06-01")
+    );
+
+    // 日志：provider=claude-official、path=official、account 为空、cost/weighted_units 为 0
+    let db_path = proxy._tmp.path().join("test.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let rows: Vec<(String, String, String, String, String, f64, f64, String, i64, String, String)> = conn
+        .prepare("SELECT provider, path, account, route, app, cost, weighted_units, decision, status, upstream_model, aggregation FROM requests WHERE provider = 'claude-official' ORDER BY id ASC")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?))
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].0, "claude-official");
+    assert_eq!(rows[0].1, "official");
+    assert_eq!(rows[0].2, "");
+    assert_eq!(rows[0].3, "claude-sonnet-5-5");
+    assert_eq!(rows[0].4, "Claude Code");
+    assert_eq!(rows[0].5, 0.0);
+    assert_eq!(rows[0].6, 0.0);
+    assert!(rows[0].7.starts_with("official;network="), "{}", rows[0].7);
+    assert_eq!(rows[0].8, 200);
+    assert_eq!(rows[0].9, "claude-sonnet-5-5");
+    // route 去掉 [1m]
+    assert_eq!(rows[1].3, "claude-opus-5-6");
+    assert_eq!(rows[1].4, "Claude Code");
+    assert_eq!(rows[1].8, 200);
+    let attempts: String = conn
+        .query_row("SELECT attempts_json FROM requests WHERE provider = 'claude-official' ORDER BY id ASC LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    assert!(attempts.contains("\"provider\":\"claude-official\""), "{attempts}");
+
+    // 池内账号没有被官方请求命中
+    let pool_rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM requests WHERE provider NOT IN ('codex-official','claude-official')", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(pool_rows, 0);
+
+    // /api/usage 的 provider 筛选与 breakdown 包含 claude-official
+    drop(conn);
+    let usage: Value = http()
+        .get(url(&proxy, "/api/usage?range=today"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let filter_providers = usage["filters"]["providers"].as_array().unwrap();
+    assert!(
+        filter_providers.iter().any(|p| p == "claude-official"),
+        "{filter_providers:?}"
+    );
+    assert!(
+        filter_providers.iter().any(|p| p == "codex-official"),
+        "{filter_providers:?}"
+    );
+    let breakdown = usage["breakdown"]["providers"].as_array().unwrap();
+    assert!(
+        breakdown.iter().any(|r| r["key"] == "claude-official"),
+        "{breakdown:?}"
+    );
+    let filtered: Value = http()
+        .get(url(&proxy, "/api/usage?range=today&provider=claude-official"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(filtered["summary"]["requests"], 2, "{filtered}");
+}
+
+#[tokio::test]
+async fn claude_official_messages_missing_or_expired_credentials_do_not_fall_back_to_pool() {
+    let _lock = official_base_test_lock().lock().await;
+    let fake = start_fake().await;
+    CAPTURED_OFFICIAL_HEADERS.lock().unwrap().clear();
+    let _env = ClaudeOfficialBaseEnvGuard::set(&format!("http://127.0.0.1:{fake}/official"));
+    for (label, credentials) in [
+        ("missing", None),
+        ("expired", Some(("claude-access-token", past_ms()))),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        if let Some((token, exp)) = credentials {
+            write_fake_claude_credentials(&home, token, exp);
+        }
+        let cfg_path = tmp.path().join("config.yaml");
+        let cfg_yaml = base_cfg(&providers_go_ds(fake), two_routes(), "", "m-resp");
+        std::fs::write(&cfg_path, &cfg_yaml).unwrap();
+        let cfg = config::load(&cfg_path).unwrap();
+        let runtime = AgentRuntime::new(&cfg)
+            .with_home(home.clone())
+            .with_adapters_dir(tmp.path().join("missing"))
+            .with_localappdata(tmp.path().join("local"))
+            .with_appdata(tmp.path().join("roaming"))
+            .with_state_path(tmp.path().join("state/agents.json"));
+        let proxy = spawn_proxy_with_agents(&cfg_yaml, runtime).await;
+
+        let resp = http()
+            .post(url(&proxy, "/v1/messages"))
+            .bearer_auth("test-key")
+            .header("anthropic-version", "2023-06-01")
+            .header("user-agent", "claude-cli/2.1.355 (external, sdk-cli)")
+            .header("x-app", "cli")
+            .json(&json!({
+                "model": "claude-sonnet-5-5",
+                "max_tokens": 64,
+                "messages": [{"role": "user", "content": "hi"}]
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{label}");
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["type"], "error", "{label}: {body}");
+        assert_eq!(body["error"]["type"], "authentication_error", "{label}: {body}");
+
+        let db_path = proxy._tmp.path().join("test.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        // 没有命中池账号（Go-1 / DS-1）
+        let pool_rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM requests WHERE provider NOT IN ('codex-official','claude-official')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pool_rows, 0, "{label}");
+        let official: Vec<(String, String, String, i64)> = conn
+            .prepare("SELECT provider, path, account, status FROM requests ORDER BY id ASC")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(official.len(), 1, "{label}: {official:?}");
+        assert_eq!(official[0].0, "claude-official");
+        assert_eq!(official[0].1, "official");
+        assert_eq!(official[0].2, "");
+        assert_eq!(official[0].3, 401);
+    }
+    // 未携带凭据时不会请求官方上游
+    assert!(CAPTURED_OFFICIAL_HEADERS.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn claude_official_messages_non_loopback_host_is_rejected() {
+    let _lock = official_base_test_lock().lock().await;
+    let fake = start_fake().await;
+    CAPTURED_OFFICIAL_HEADERS.lock().unwrap().clear();
+    let _env = ClaudeOfficialBaseEnvGuard::set(&format!("http://127.0.0.1:{fake}/official"));
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    write_fake_claude_credentials(&home, "claude-access-token", future_ms());
+    let cfg_path = tmp.path().join("config.yaml");
+    let cfg_yaml = base_cfg(&providers_go_ds(fake), two_routes(), "", "m-resp")
+        .replace("server:\n  host: 127.0.0.1", "server:\n  host: 0.0.0.0");
+    std::fs::write(&cfg_path, &cfg_yaml).unwrap();
+    let cfg = config::load(&cfg_path).unwrap();
+    let runtime = AgentRuntime::new(&cfg)
+        .with_home(home.clone())
+        .with_adapters_dir(tmp.path().join("missing"))
+        .with_localappdata(tmp.path().join("local"))
+        .with_appdata(tmp.path().join("roaming"))
+        .with_state_path(tmp.path().join("state/agents.json"));
+    let proxy = spawn_proxy_with_agents(&cfg_yaml, runtime).await;
+
+    let resp = http()
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .json(&json!({
+            "model": "claude-sonnet-5-5",
+            "max_tokens": 64,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 403);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["error"]["type"], "permission_error", "{body}");
+    assert!(CAPTURED_OFFICIAL_HEADERS.lock().unwrap().is_empty());
+    let db_path = proxy._tmp.path().join("test.db");
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let rows: Vec<(String, String, i64)> = conn
+        .prepare("SELECT provider, path, status FROM requests ORDER BY id ASC")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(rows, vec![("claude-official".to_string(), "official".to_string(), 403)]);
 }

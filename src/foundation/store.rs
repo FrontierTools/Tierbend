@@ -1122,15 +1122,38 @@ impl Store {
     /// 与子 Agent 使用聚合模型的请求（`path != 'official'` 且 `subagent = 1`）。
     /// 主 Agent 直接使用聚合模型的请求不计入聚合接口统计。
     pub fn usage_comparison_since(&self, app: &str, since: i64) -> Value {
-        let c = self.conn.lock().unwrap();
-        let row = c.query_row(
+        self.usage_comparison_since_apps(&[app], since)
+    }
+
+    /// 多应用合并的 Tierbend 模式用量对比（例如 Claude Code + Claude Desktop 共用官方额度）。
+    pub fn usage_comparison_since_apps(&self, apps: &[&str], since: i64) -> Value {
+        if apps.is_empty() {
+            return json!({
+                "native_tokens": 0,
+                "native_requests": 0,
+                "pool_tokens": 0,
+                "pool_requests": 0,
+            });
+        }
+        let placeholders: Vec<String> = (0..apps.len()).map(|i| format!("?{}", i + 2)).collect();
+        let sql = format!(
             "SELECT
                 COALESCE(SUM(CASE WHEN path = 'official' AND subagent = 0 THEN input_tokens + output_tokens ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN path = 'official' AND subagent = 0 THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN path != 'official' AND subagent = 1 THEN input_tokens + output_tokens ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN path != 'official' AND subagent = 1 THEN 1 ELSE 0 END), 0)
-             FROM requests WHERE ts >= ?1 AND app = ?2",
-            params![since, app],
+             FROM requests WHERE ts >= ?1 AND app IN ({})",
+            placeholders.join(", ")
+        );
+        let c = self.conn.lock().unwrap();
+        let mut param_values: Vec<Box<dyn rusqlite::ToSql>> = Vec::with_capacity(apps.len() + 1);
+        param_values.push(Box::new(since));
+        for app in apps {
+            param_values.push(Box::new(app.to_string()));
+        }
+        let row = c.query_row(
+            &sql,
+            rusqlite::params_from_iter(param_values.iter().map(|p| p.as_ref())),
             |row| {
                 Ok(json!({
                     "native_tokens": row.get::<_, i64>(0)?,

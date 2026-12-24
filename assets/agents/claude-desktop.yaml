@@ -4,8 +4,8 @@ protocol: anthropic
 logo: claude-desktop.svg
 base: root
 experimental: true
-config_fields: [haiku_model, sonnet_model, opus_model, fable_model]
-summary: 写入 Claude-3p gateway profile 与 deploymentMode=3p，需完全重启 Desktop；默认仅映射 Haiku 槽位，其他槽位可保持官方原生模型（不映射）。
+config_fields: []
+summary: 写入 Claude-3p gateway profile 与 deploymentMode=3p，需完全重启 Desktop；模型列表同时保留官方模型并追加聚合池模型（claude-fable-tb-<6位数字>，显示为 供应商 / 模型），官方模型直达 Anthropic，池模型走聚合调度，子 Agent 跟随主模型。
 targets:
   - path: "{localappdata}/Claude-3p/configLibrary/00000000-0000-4000-8000-000000157223.json"
     format: json
@@ -17,7 +17,7 @@ targets:
       disableDeploymentModeChooser: true
       coworkEgressAllowedHosts: ["*"]
     inject:
-      - claude_desktop_models
+      - claude_desktop_codex_models
   - path: "{localappdata}/Claude-3p/configLibrary/_meta.json"
     format: json
     set:

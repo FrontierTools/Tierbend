@@ -436,7 +436,14 @@ pub fn check_admin(cfg: &Config, headers: &HeaderMap) -> bool {
 }
 
 fn anthropic_error_type(status: u16, etype: &str) -> &'static str {
-    if matches!(etype, "pool_overloaded" | "pool_unavailable") {
+    if matches!(etype, "permission_error" | "not_found_error" | "invalid_request_error") {
+        // 已是合法 Anthropic error.type，原样保留
+        match etype {
+            "permission_error" => "permission_error",
+            "not_found_error" => "not_found_error",
+            _ => "invalid_request_error",
+        }
+    } else if matches!(etype, "pool_overloaded" | "pool_unavailable") {
         "overloaded_error"
     } else if status == 401 {
         "authentication_error"
@@ -766,51 +773,31 @@ fn claude_client_hint(headers: &HeaderMap) -> Option<&'static str> {
 }
 
 /// 把客户端模型名解析成当前聚合内的真实路由别名；兼容默认模型可读名、
-/// Claude Code / Claude Desktop 发布的标准 Anthropic route 名（按来源对应客户端的
-/// 已保存槽位映射回池内模型）与旧版编码名。`agent_hint` 为 `claude-code` 时优先按
-/// Claude Code 槽位解析，否则沿用 Claude Desktop 槽位。
+/// Tierbend 聚合模型 id（Claude Code `tb-claude-<slug>` / Desktop `claude-fable-tb-<6位>`）。
+/// 官方模型名不在这里兜底成池内模型（由 `handle_messages` 分类后透明直通官方）。
 fn resolve_route_alias(
     state: &AppState,
     model: &str,
     scope: Option<&str>,
-    agent_hint: Option<&str>,
+    _agent_hint: Option<&str>,
 ) -> String {
     let cfg = &state.cfg;
     let raw = model.trim();
     let no_suffix = strip_one_m_suffix(raw);
-    let id = no_suffix.strip_prefix("anthropic/").unwrap_or(no_suffix);
     let direct = cfg.resolve_model_name(no_suffix, scope);
     if cfg.route_for_aggregation(&direct, scope).is_some()
         || cfg.route_for_aggregation(raw, scope).is_some()
     {
         return direct;
     }
-    if let Some(family) = claude_route_role(id) {
-        let slot_agent = agent_hint.unwrap_or("claude-desktop");
-        if let Some(alias) = state.agents.claude_slot_alias(cfg, scope, slot_agent, family) {
-            let resolved = cfg.resolve_model_name(&alias, scope);
-            if cfg.route_for_aggregation(&resolved, scope).is_some() {
-                return resolved;
-            }
-        }
-        // fable 槽位未映射时与 Claude 官方降级方向一致回落到 opus 槽位。
-        if family == "fable" {
-            if let Some(alias) = state.agents.claude_slot_alias(cfg, scope, slot_agent, "opus") {
-                let resolved = cfg.resolve_model_name(&alias, scope);
-                if cfg.route_for_aggregation(&resolved, scope).is_some() {
-                    return resolved;
-                }
-            }
-        }
-        // 其余未映射槽位（客户端选了官方原生模型）在纯池网关里无法直连 Anthropic，
-        // 回落到当前聚合默认模型，避免 Claude 客户端内部按角色发起的请求 404。
-        if let Some(default_alias) = cfg.aggregation_default_model(scope) {
-            if cfg.route_for_aggregation(&default_alias, scope).is_some() {
-                return default_alias;
-            }
+    let id = no_suffix.strip_prefix("anthropic/").unwrap_or(no_suffix);
+    if crate::agents::is_claude_agg_model_id(id) {
+        if let Some(decoded) = crate::agents::resolve_claude_agg_model(cfg, scope, id) {
+            return decoded;
         }
     }
-    raw.to_string()
+    // 未命中池内路由时直接按官方模型名/原名交回调用方（官方直通只接受明确的 Claude 模型）。
+    id.to_string()
 }
 
 // ================================================================ 模型清单
@@ -1679,12 +1666,68 @@ async fn handle_messages(
     if !check_client_key(&state.cfg, &headers) {
         return api_error(protocol, 401, "本地密钥无效", "authentication_error", "unauthorized", &[]);
     }
-    let (payload, _raw, guard) = match read_json_body(&state, &headers, body, protocol).await {
+    let (mut payload, raw, guard) = match read_json_body(&state, &headers, body, protocol).await {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     if detect_claude_subagent_marker(&payload) {
         headers.insert("x-tierbend-subagent", HeaderValue::from_static("1"));
+    }
+    // Claude 模型分类：
+    // 1. 池内路由（含聚合 id 解码后的池路由）→ 原翻译/调度链路；
+    // 2. 聚合模型 id 找不到对应池路由 → 400 不回落；
+    // 3. 官方模型名（claude_route_role 非空且非聚合 id）→ 临时只读凭据透明直通 Anthropic。
+    let raw_model = payload["model"].as_str().unwrap_or("").trim().to_string();
+    if !raw_model.is_empty() {
+        let no_suffix = strip_one_m_suffix(&raw_model);
+        let id = no_suffix.strip_prefix("anthropic/").unwrap_or(no_suffix).to_string();
+        let direct = state.cfg.resolve_model_name(no_suffix, scope.as_deref());
+        if state.cfg.route_for_aggregation(&direct, scope.as_deref()).is_some()
+            || state.cfg.route_for_aggregation(&raw_model, scope.as_deref()).is_some()
+        {
+            // 池内路由直接命中：沿用原路径
+        } else if crate::agents::is_claude_agg_model_id(&id) {
+            match crate::agents::resolve_claude_agg_model(&state.cfg, scope.as_deref(), &id) {
+                Some(alias) => {
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.insert("model".into(), Value::String(alias));
+                    }
+                }
+                None => {
+                    return api_error(
+                        protocol,
+                        400,
+                        format!("聚合模型不存在或不在当前聚合: {id}"),
+                        "invalid_request_error",
+                        "model_not_found",
+                        &[],
+                    );
+                }
+            }
+        } else if claude_route_role(&id).is_some() {
+            let started = Instant::now();
+            let meta = official_log_meta(
+                &state,
+                &headers,
+                &payload,
+                strip_one_m_suffix(&raw_model),
+                scope.as_deref(),
+                protocol,
+                false,
+                started,
+            );
+            return forward_claude_official_messages(
+                state,
+                &uri,
+                &headers,
+                &payload,
+                &raw,
+                guard,
+                scope.as_deref(),
+                meta,
+            )
+            .await;
+        }
     }
     let raw_alias = payload
         .get("model")
@@ -3119,6 +3162,12 @@ fn official_path_failure_status(status: u16) -> bool {
 }
 
 pub(crate) const OFFICIAL_PROVIDER: &str = "codex-official";
+pub(crate) const CLAUDE_OFFICIAL_PROVIDER: &str = "claude-official";
+
+/// 官方直通 provider（Codex / Claude）；统计与分析按官方流量单独归类。
+pub(crate) fn is_official_provider(k: &str) -> bool {
+    k == OFFICIAL_PROVIDER || k == CLAUDE_OFFICIAL_PROVIDER
+}
 
 /// 官方转发请求的日志上下文：官方流量同样保留到请求日志，但标记为 codex-official、
 /// 账号留空、weighted_units/cost 为 0，不进入池内调度/额度统计。
@@ -3206,6 +3255,7 @@ fn official_error_summary(_status: u16, raw: &[u8]) -> String {
 
 fn record_official_log(
     meta: &OfficialLogMeta,
+    provider: &str,
     status: i64,
     upstream_status: Option<i64>,
     first_token_ms: Option<i64>,
@@ -3220,7 +3270,7 @@ fn record_official_log(
         as i64;
     let attempts = vec![json!({
         "account": "",
-        "provider": OFFICIAL_PROVIDER,
+        "provider": provider,
         "upstream_model": meta.route,
         "status": status,
         "duration_ms": duration_ms,
@@ -3232,7 +3282,7 @@ fn record_official_log(
         aggregation: meta.aggregation.clone(),
         agent: meta.agent.clone(),
         app: meta.app.clone(),
-        provider: OFFICIAL_PROVIDER.to_string(),
+        provider: provider.to_string(),
         account: String::new(),
         upstream_model: meta.route.clone(),
         affinity_key: String::new(),
@@ -3418,6 +3468,7 @@ async fn proxy_official_response(
         let network_label = if path_was_proxy { "proxy" } else { "direct" };
         record_official_log(
             &meta,
+            OFFICIAL_PROVIDER,
             log_status,
             Some(status_code as i64),
             first_token_ms,
@@ -3482,6 +3533,7 @@ async fn forward_codex_official_responses(
         let msg = "缺少 ~/.codex/auth.json 官方登录凭据";
         record_official_log(
             &meta,
+            OFFICIAL_PROVIDER,
             401,
             None,
             None,
@@ -3505,6 +3557,7 @@ async fn forward_codex_official_responses(
         Err(e) => {
             record_official_log(
                 &meta,
+                OFFICIAL_PROVIDER,
                 502,
                 None,
                 None,
@@ -3599,6 +3652,7 @@ async fn forward_codex_official_responses(
                 let msg = format!("官方上游连接失败: {e}");
                 record_official_log(
                     &meta,
+                    OFFICIAL_PROVIDER,
                     502,
                     None,
                     None,
@@ -3633,6 +3687,7 @@ async fn forward_codex_official_responses(
                 let msg = "官方上游超时";
                 record_official_log(
                     &meta,
+                    OFFICIAL_PROVIDER,
                     504,
                     None,
                     None,
@@ -3663,6 +3718,610 @@ async fn forward_codex_official_responses(
         base,
         path_was_proxy,
         sequential_reasoning,
+        stream_requested,
+        meta,
+    )
+    .await
+}
+
+// ================================================================ Claude 官方透明直通
+
+/// Claude 官方上游基址（默认 https://api.anthropic.com，可用 TIERBEND_CLAUDE_OFFICIAL_BASE 覆盖）。
+fn claude_official_base() -> String {
+    std::env::var("TIERBEND_CLAUDE_OFFICIAL_BASE")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.anthropic.com".to_string())
+}
+
+/// 官方直通仅允许本机回环监听（127.0.0.1 / localhost / ::1）；避免网关暴露到网络后
+/// 被当作免费转发本机 Claude 登录凭据的入口。
+fn claude_official_loopback(cfg: &Config) -> bool {
+    let host = cfg.server.host.trim().to_ascii_lowercase();
+    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+/// 跟踪 Anthropic `/v1/messages` SSE 的 usage：`message_start` 里的 message.usage 是输入侧
+/// （input/cache 读/写），`message_delta` 只带累计输出与可选缓存读，按增量合并。
+#[derive(Default)]
+struct AnthropicUsageTap {
+    line: Vec<u8>,
+    input_tokens: u64,
+    cache_read_tokens: u64,
+    cache_create_tokens: u64,
+    output_tokens: u64,
+    saw_usage: bool,
+    output_chars: usize,
+}
+
+impl AnthropicUsageTap {
+    fn feed(&mut self, raw: &[u8]) {
+        if raw.is_empty() {
+            return;
+        }
+        let mut start = 0usize;
+        while let Some(pos) = raw[start..].iter().position(|&b| b == b'\n') {
+            let end = start + pos;
+            self.line.extend_from_slice(&raw[start..end]);
+            if self.line.last() == Some(&b'\r') {
+                self.line.pop();
+            }
+            self.process_line();
+            self.line.clear();
+            start = end + 1;
+        }
+        if start < raw.len() {
+            self.line.extend_from_slice(&raw[start..]);
+        }
+    }
+
+    fn flush_line(&mut self) {
+        if self.line.is_empty() {
+            return;
+        }
+        if self.line.last() == Some(&b'\r') {
+            self.line.pop();
+        }
+        self.process_line();
+        self.line.clear();
+    }
+
+    fn process_line(&mut self) {
+        let Ok(text) = std::str::from_utf8(&self.line) else {
+            return;
+        };
+        let Some(rest) = text.strip_prefix("data:") else {
+            return;
+        };
+        let data = rest.trim();
+        if data.is_empty() || data == "[DONE]" {
+            return;
+        }
+        let Ok(chunk) = serde_json::from_str::<Value>(data) else {
+            return;
+        };
+        match chunk.get("type").and_then(Value::as_str).unwrap_or("") {
+            "message_start" => {
+                if let Some(usage) = chunk.pointer("/message/usage") {
+                    let u = TokenUsage::from_anthropic_usage(usage);
+                    if u.total_tokens() > 0 {
+                        self.saw_usage = true;
+                    }
+                    self.input_tokens = u.input_tokens;
+                    self.cache_read_tokens = u.cache_read_tokens;
+                    self.cache_create_tokens = u.cache_create_tokens;
+                    self.output_tokens = u.output_tokens;
+                }
+            }
+            "message_delta" => {
+                if let Some(usage) = chunk.get("usage").filter(|v| v.is_object()) {
+                    let u = TokenUsage::from_anthropic_usage(usage);
+                    if u.output_tokens > 0 {
+                        self.output_tokens = u.output_tokens;
+                        self.saw_usage = true;
+                    }
+                    if u.cache_read_tokens > 0 {
+                        self.cache_read_tokens = u.cache_read_tokens;
+                        self.saw_usage = true;
+                    }
+                    if u.cache_create_tokens > 0 {
+                        self.cache_create_tokens = u.cache_create_tokens;
+                        self.saw_usage = true;
+                    }
+                }
+            }
+            "content_block_delta" => {
+                if let Some(t) = chunk.pointer("/delta/text").and_then(Value::as_str) {
+                    self.output_chars += t.chars().count();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn usage(&mut self) -> Option<TokenUsage> {
+        self.flush_line();
+        if !self.saw_usage {
+            return None;
+        }
+        Some(TokenUsage {
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_tokens: self.cache_read_tokens,
+            cache_create_tokens: self.cache_create_tokens,
+            reasoning_tokens: 0,
+            estimated: false,
+        })
+    }
+
+    fn fallback_usage(&self, input_chars: usize, raw_bytes: usize) -> TokenUsage {
+        let output_chars = if self.output_chars > 0 {
+            self.output_chars
+        } else {
+            raw_bytes / 8
+        };
+        TokenUsage::estimate(input_chars, output_chars)
+    }
+}
+
+/// 从非流 Anthropic JSON 响应里读取 usage。
+fn usage_from_anthropic_json(raw: &[u8]) -> Option<TokenUsage> {
+    let value: Value = serde_json::from_slice(raw).ok()?;
+    let usage = value.get("usage")?;
+    if usage.is_null() {
+        return None;
+    }
+    let u = TokenUsage::from_anthropic_usage(usage);
+    (u.total_tokens() > 0).then_some(u)
+}
+
+/// 判断请求头是否要转发给 Claude 官方上游。
+fn claude_official_forward_header(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    if n.starts_with("proxy-") {
+        return false;
+    }
+    !matches!(
+        n.as_str(),
+        "host"
+            | "content-length"
+            | "connection"
+            | "keep-alive"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
+            | "accept-encoding"
+            | "authorization"
+            | "x-api-key"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn proxy_claude_official_response(
+    resp: reqwest::Response,
+    guard: Option<AdmissionGuard>,
+    idle_secs: u64,
+    network: Arc<NetworkManager>,
+    base: String,
+    path_was_proxy: bool,
+    stream_requested: bool,
+    meta: OfficialLogMeta,
+) -> Response {
+    let upstream_ct = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let status_code = status.as_u16();
+    let is_sse = status.is_success() && upstream_is_sse(&upstream_ct, stream_requested);
+    let mut builder = Response::builder().status(status);
+    for (name, value) in resp.headers().iter() {
+        let n = name.as_str();
+        if is_sse && n.eq_ignore_ascii_case("content-type") {
+            continue;
+        }
+        if matches!(
+            n,
+            "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "keep-alive"
+                | "proxy-authenticate"
+                | "proxy-authorization"
+                | "te"
+                | "trailer"
+                | "upgrade"
+        ) {
+            continue;
+        }
+        if let Ok(hv) = HeaderValue::from_bytes(value.as_bytes()) {
+            builder = builder.header(n, hv);
+        }
+    }
+    if is_sse {
+        builder = builder.header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8");
+    }
+    let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(64);
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut upstream = resp.bytes_stream();
+        let mut usage_tap = AnthropicUsageTap::default();
+        let mut first_token_ms: Option<i64> = None;
+        let mut response_bytes = 0usize;
+        let mut head_buf: Vec<u8> = Vec::new();
+        let mut stream_error = String::new();
+        loop {
+            match tokio::time::timeout(
+                Duration::from_secs(idle_secs.max(1)),
+                upstream.next(),
+            )
+            .await
+            {
+                Ok(Some(Ok(bytes))) => {
+                    if is_sse && first_token_ms.is_none() {
+                        first_token_ms = Some(meta.started.elapsed().as_millis() as i64);
+                    }
+                    response_bytes += bytes.len();
+                    if is_sse {
+                        usage_tap.feed(&bytes);
+                    } else if head_buf.len() < 256 * 1024 {
+                        let take = (256 * 1024 - head_buf.len()).min(bytes.len());
+                        head_buf.extend_from_slice(&bytes[..take]);
+                    }
+                    if tx.send(Ok(bytes)).await.is_err() {
+                        stream_error = "客户端断开".into();
+                        break;
+                    }
+                }
+                Ok(Some(Err(e))) => {
+                    stream_error = format!("上游读取失败: {e}");
+                    let net = Arc::clone(&network);
+                    let base = base.clone();
+                    tokio::spawn(async move {
+                        net.notify_stream_failure(&base, path_was_proxy, ProxyPolicy::Proxy)
+                            .await;
+                    });
+                    let _ = tx.send(Err(std::io::Error::other(e.to_string()))).await;
+                    break;
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    stream_error = format!("上游流空闲超时（{}s）", idle_secs.max(1));
+                    let net = Arc::clone(&network);
+                    let base = base.clone();
+                    tokio::spawn(async move {
+                        net.notify_stream_failure(&base, path_was_proxy, ProxyPolicy::Proxy)
+                            .await;
+                    });
+                    break;
+                }
+            }
+        }
+        let mut usage = if status_code < 400 {
+            usage_tap.usage().unwrap_or_default()
+        } else {
+            TokenUsage::default()
+        };
+        if usage.total_tokens() == 0 && status_code < 400 {
+            if !is_sse && !head_buf.is_empty() {
+                if let Some(u) = usage_from_anthropic_json(&head_buf) {
+                    if u.total_tokens() > 0 {
+                        usage = u;
+                    }
+                }
+            }
+            if usage.total_tokens() == 0 && response_bytes > 0 {
+                usage = usage_tap.fallback_usage(meta.input_chars, response_bytes);
+            }
+        }
+        let error_text = if !stream_error.is_empty() {
+            stream_error.clone()
+        } else if status_code >= 400 {
+            official_error_summary(status_code, &head_buf)
+        } else {
+            String::new()
+        };
+        let log_status = if !stream_error.is_empty() && status_code < 400 {
+            502
+        } else {
+            status_code as i64
+        };
+        let network_label = if path_was_proxy { "proxy" } else { "direct" };
+        record_official_log(
+            &meta,
+            CLAUDE_OFFICIAL_PROVIDER,
+            log_status,
+            Some(status_code as i64),
+            first_token_ms,
+            meta.started.elapsed().as_millis() as i64,
+            &usage,
+            &error_text,
+            network_label,
+        );
+    });
+    let mut out = builder
+        .body(Body::from_stream(ReceiverStream::new(rx)))
+        .unwrap_or_else(|_| {
+            api_error(
+                Protocol::Anthropic,
+                502,
+                "构造官方上游响应失败",
+                "upstream_error",
+                "official_proxy_failed",
+                &[],
+            )
+        });
+    out.headers_mut()
+        .insert("x-tierbend-path", HeaderValue::from_static("official"));
+    out
+}
+
+/// Claude 官方模型请求透明直通 `{base}/v1/messages`：仅在本机回环监听下允许；
+/// 临时只读 `~/.claude/.credentials.json` 的 accessToken 作为 Bearer，不保存、不刷新、
+/// 不打印、不落盘；缺凭据直接 401，绝不回落池子。响应状态/头/SSE/JSON 原样透传。
+#[allow(clippy::too_many_arguments)]
+async fn forward_claude_official_messages(
+    state: AppState,
+    uri: &axum::http::Uri,
+    headers: &HeaderMap,
+    payload: &Value,
+    raw: &[u8],
+    guard: AdmissionGuard,
+    _scope: Option<&str>,
+    meta: OfficialLogMeta,
+) -> Response {
+    if !claude_official_loopback(&state.cfg) {
+        let msg = "Claude 官方模型转发仅在本机回环监听下可用";
+        record_official_log(
+            &meta,
+            CLAUDE_OFFICIAL_PROVIDER,
+            403,
+            None,
+            None,
+            meta.started.elapsed().as_millis() as i64,
+            &TokenUsage::default(),
+            msg,
+            "none",
+        );
+        return api_error(
+            Protocol::Anthropic,
+            403,
+            msg,
+            "permission_error",
+            "official_loopback_only",
+            &[],
+        );
+    }
+    let Some(token) = state.agents.claude_official_access_token() else {
+        let msg = "缺少 Claude Code 登录凭据（~/.claude/.credentials.json）";
+        record_official_log(
+            &meta,
+            CLAUDE_OFFICIAL_PROVIDER,
+            401,
+            None,
+            None,
+            meta.started.elapsed().as_millis() as i64,
+            &TokenUsage::default(),
+            msg,
+            "none",
+        );
+        return api_error(
+            Protocol::Anthropic,
+            401,
+            msg,
+            "authentication_error",
+            "official_auth_missing",
+            &[],
+        );
+    };
+    // 请求体仅去掉 model 末尾的 `[1m]`/`[1M]` 标记，其余原样转发。
+    let mut stripped_model = false;
+    let body_bytes: Vec<u8> = {
+        let model = payload.get("model").and_then(Value::as_str).unwrap_or("");
+        let trimmed = model.trim();
+        if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case("[1m]") {
+            let mut patched = payload.clone();
+            if let Some(obj) = patched.as_object_mut() {
+                obj.insert(
+                    "model".into(),
+                    Value::String(trimmed[..trimmed.len() - 4].trim_end().to_string()),
+                );
+            }
+            stripped_model = true;
+            serde_json::to_vec(&patched).unwrap_or_else(|_| raw.to_vec())
+        } else {
+            raw.to_vec()
+        }
+    };
+    let _ = stripped_model;
+    let base = claude_official_base();
+    let mut path = match official_path(&state, &base).await {
+        Ok(p) => p,
+        Err(e) => {
+            record_official_log(
+                &meta,
+                CLAUDE_OFFICIAL_PROVIDER,
+                502,
+                None,
+                None,
+                meta.started.elapsed().as_millis() as i64,
+                &TokenUsage::default(),
+                &e,
+                "unknown",
+            );
+            return api_error(
+                Protocol::Anthropic,
+                502,
+                e,
+                "upstream_error",
+                "official_network_unavailable",
+                &[],
+            );
+        }
+    };
+    let url = match uri.query() {
+        Some(q) if !q.is_empty() => format!("{base}/v1/messages?{q}"),
+        _ => format!("{base}/v1/messages"),
+    };
+    // anthropic-beta 必须包含 oauth-2025-04-20（保留客户端其余 beta）；缺失时补 anthropic-version。
+    let existing_beta = headers
+        .get("anthropic-beta")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let beta_has_oauth = existing_beta
+        .split(',')
+        .any(|part| part.trim().eq_ignore_ascii_case("oauth-2025-04-20"));
+    let beta_header = if beta_has_oauth {
+        existing_beta.clone()
+    } else if existing_beta.is_empty() {
+        "oauth-2025-04-20".to_string()
+    } else {
+        format!("{existing_beta},oauth-2025-04-20")
+    };
+    let need_version = !headers.contains_key("anthropic-version");
+    let body = Bytes::from(body_bytes);
+    let mut retried_path = false;
+    let resp = loop {
+        let mut req = path.client.post(&url);
+        for (name, value) in headers.iter() {
+            if !claude_official_forward_header(name.as_str()) {
+                continue;
+            }
+            if name.as_str().eq_ignore_ascii_case("anthropic-beta") {
+                continue;
+            }
+            if let (Ok(n), Ok(v)) = (
+                reqwest::header::HeaderName::from_bytes(name.as_str().as_bytes()),
+                reqwest::header::HeaderValue::from_bytes(value.as_bytes()),
+            ) {
+                req = req.header(n, v);
+            }
+        }
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&beta_header) {
+            req = req.header("anthropic-beta", v);
+        }
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) {
+            req = req.header(reqwest::header::AUTHORIZATION, v);
+        }
+        if need_version {
+            req = req.header("anthropic-version", "2023-06-01");
+        }
+        match tokio::time::timeout(
+            Duration::from_secs(180),
+            req.body(body.clone()).send(),
+        )
+        .await
+        {
+            Ok(Ok(r)) => {
+                let status = r.status().as_u16();
+                if !retried_path && official_path_failure_status(status) {
+                    if let Some(alt) = state
+                        .network
+                        .handle_path_failure(&base, &path, ProxyPolicy::Proxy)
+                        .await
+                    {
+                        if alt.decision.label() != path.decision.label() {
+                            retried_path = true;
+                            path = alt;
+                            continue;
+                        }
+                    }
+                }
+                if !official_path_failure_status(status) {
+                    state
+                        .network
+                        .note_success(&base, &path, ProxyPolicy::Proxy);
+                }
+                break r;
+            }
+            Ok(Err(e)) => {
+                if !retried_path {
+                    if let Some(alt) = state
+                        .network
+                        .handle_path_failure(&base, &path, ProxyPolicy::Proxy)
+                        .await
+                    {
+                        if alt.decision.label() != path.decision.label() {
+                            retried_path = true;
+                            path = alt;
+                            continue;
+                        }
+                    }
+                }
+                let msg = format!("官方上游连接失败: {e}");
+                record_official_log(
+                    &meta,
+                    CLAUDE_OFFICIAL_PROVIDER,
+                    502,
+                    None,
+                    None,
+                    meta.started.elapsed().as_millis() as i64,
+                    &TokenUsage::default(),
+                    &msg,
+                    "unknown",
+                );
+                return api_error(
+                    Protocol::Anthropic,
+                    502,
+                    msg,
+                    "upstream_error",
+                    "official_connect_failed",
+                    &[],
+                );
+            }
+            Err(_) => {
+                if !retried_path {
+                    if let Some(alt) = state
+                        .network
+                        .handle_path_failure(&base, &path, ProxyPolicy::Proxy)
+                        .await
+                    {
+                        if alt.decision.label() != path.decision.label() {
+                            retried_path = true;
+                            path = alt;
+                            continue;
+                        }
+                    }
+                }
+                let msg = "官方上游超时";
+                record_official_log(
+                    &meta,
+                    CLAUDE_OFFICIAL_PROVIDER,
+                    504,
+                    None,
+                    None,
+                    meta.started.elapsed().as_millis() as i64,
+                    &TokenUsage::default(),
+                    msg,
+                    "unknown",
+                );
+                return api_error(
+                    Protocol::Anthropic,
+                    504,
+                    msg,
+                    "upstream_error",
+                    "official_timeout",
+                    &[],
+                );
+            }
+        }
+    };
+    let idle = state.cfg.pool.stream_idle_timeout_seconds;
+    let path_was_proxy = path.decision.kind == "proxy";
+    let stream_requested = meta.stream;
+    proxy_claude_official_response(
+        resp,
+        Some(guard),
+        idle,
+        Arc::clone(&state.network),
+        base,
+        path_was_proxy,
         stream_requested,
         meta,
     )

@@ -451,7 +451,7 @@ async fn claude_tool_result_images_forward_as_followup_user_media() {
         &proxy,
         "/v1/messages?beta=true",
         json!({
-            "model": "claude-haiku-5-5[1m]",
+            "model": "tb-claude-m-cap[1m]",
             "max_tokens": 64,
             "stream": false,
             "messages": [
@@ -565,7 +565,7 @@ async fn claude_request_to_chat_upstream_maps_reasoning_stop_and_tool_choice() {
         &proxy,
         "/v1/messages?beta=true",
         json!({
-            "model": "claude-haiku-5-5[1m]",
+            "model": "tb-claude-m-cap[1m]",
             "max_tokens": 64,
             "stream": false,
             "messages": [{"role": "user", "content": "hi"}],
@@ -614,7 +614,7 @@ async fn provider_reasoning_levels_map_to_upstream_native_effort() {
         &proxy,
         "/v1/messages",
         json!({
-            "model": "claude-opus-5-5",
+            "model": "tb-claude-m-cap[1m]",
             "max_tokens": 64,
             "stream": false,
             "messages": [{"role": "user", "content": "hi"}],

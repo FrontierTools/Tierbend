@@ -1,7 +1,7 @@
 # Tierbend 项目地图与记忆
 
 > 唯一权威入口：本文件。`CLAUDE.md` 只做项目级入口并 `@AGENTS.md`。
-> 最近核对于：2026-12-24（v0.3.42，目录按职责分层整理后）。
+> 最近核对于：2026-12-24（v0.3.43，Claude Code / Claude Desktop 的 Tierbend 模式）。
 
 ## 1. 一句话定位
 
@@ -9,6 +9,9 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 
 ## 2. 先看地图，再动文件
 
+- 开工前只读本文件（项目地图；必要时对应模块那一张分图）。读地图的产出即**本轮最大读取范围**（本轮要读/改的文件清单），它是上限，**读取不得超出该范围**，最晚读完该范围即开工执行；范围本身 **≤10 份文件**。
+- 确需扩大阅读：在范围外**再加 ≤10 份**，**累计 ≤20 份文件**，并说明越界原因。
+- 超过 20 份**必须向用户申请**，按用户决定是否扩大；原则上避免走到这一步。地图是索引/边界，不是阅读清单；范围定死才有边界，超限申请防止阅读面失控。
 - 修改前先按下面的路由表定位到最小文件集合；不要先全仓扫描，也不要扫描 `target/`、`dist/`、`.git/` 或历史副本。
 - 先读目标模块顶部 `//!` 注释和本文件对应行，再读最小必要代码；改完只跑该域测试，跨模块或发版前再跑全量。
 - 纯文档/地图维护不跑全量测试；只改局部代码不跑无关域测试。
@@ -86,8 +89,8 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 | `tests/common/mod.rs` | 共享假上游、配置工厂、临时目录、锁与环境守卫 | — |
 | `tests/protocol_flow.rs` | 协议转换、WS、压缩、上游请求构造 | 18 |
 | `tests/scheduling_pool.rs` | 调度、额度、错误分类、账号迁移 | 20 |
-| `tests/agents_flow.rs` | Agent 注入/恢复、Codex/Claude 槽位与模型目录 | 12 |
-| `tests/gateway_api.rs` | 管理 API、配置热更新、静态 UI、鉴权、分析、代理 | 22 |
+| `tests/agents_flow.rs` | Agent 注入/恢复、Claude Code / Claude Desktop 聚合模型 id、Codex/Claude 模型目录 | 12 |
+| `tests/gateway_api.rs` | 管理 API、配置热更新、静态 UI、鉴权、分析、代理、Claude 官方直通 | 25 |
 | `tests/structure.rs` | 目录归属、嵌入资源、文档链接、地图覆盖、旧路径回流 | 结构守卫 |
 | `src/**/*.rs` 内 `#[cfg(test)]` | 各模块单元测试 | 71 |
 
@@ -109,6 +112,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 - **额度探测**：`scheduling/quota_live.rs` 热路径只读缓存；TTL/退避/预算；429 强制刷新；`/api/quota?refresh=1` 手动。
 - **错误分类**：429 结合结构化 error code、`Retry-After` 与实时窗口区分额度耗尽 / 瞬时限流 / 余额不足；401 停用账号。
 - **Codex 官方模型**：官方 token 且模型非池内别名时转发 `chatgpt.com/backend-api/codex`，不进池调度；池内请求剥离 Codex 私有字段。
+- **Claude Code / Claude Desktop 的 Tierbend 模式**：内置官方模型保持可见并直达 Anthropic（`/v1/messages` 命中官方模型名且非池内路由/非聚合 id 时临时只读 `~/.claude/.credentials.json` 的 accessToken 转发 `{TIERBEND_CLAUDE_OFFICIAL_BASE:-https://api.anthropic.com}/v1/messages`，补 `anthropic-beta: oauth-2025-04-20` 与 `anthropic-version`，仅本机回环监听允许，缺凭据 401 绝不回落池子）；聚合池模型用独立命名追加（Claude Code `tb-claude-<slug>[1m]` 进 `modelPicker` 且 `replaceBuiltInOptions=false`，Desktop `claude-fable-tb-<6位数字>` 进 `inferenceModels`，官方条目在前）；Claude Code 子 Agent 默认 `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 指向池默认模型，Desktop 子 Agent 跟随主模型；官方日志 `provider="claude-official"`。
 - **Agent 接入**：先预览 diff，确认才写；启用前快照，停用按快照恢复；检测到用户修改默认拒绝，需 `force: true`。
 - **界面语言**：`server.language` = `auto` / `zh` / `en`；英文词典在 `web/i18n_en.json`，前端 DOM 翻译，后端 `i18n::fmt` 同步输出。
 - **配置热更新**：管理 API 保存后校验并原子替换 `AppState`；`host/port` 变更返回 `restart_required`。
@@ -121,7 +125,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 - 运行时文件：`config.yaml`、`config.yaml.bak`、`tierbend.db`（WAL/SHM）、`.tierbend/secrets.json`、`.tierbend/agents.json`、`.tierbend/tierbend.lock`。
 - 端口：仓库默认配置 `15723`（Windows）；Docker 显式 `17523`。
 - 路由：`/` 控制台、`/v1/*` API、`/agg/{agg}/v1/*` 聚合入口、`/api/*` 管理 API（panel token + Host/Origin 校验）、`/healthz`。
-- 环境变量：`TIERBEND_HOME`、`TIERBEND_AGENTS_DIR`、`TIERBEND_LOCALAPPDATA`、`TIERBEND_APPDATA`、`TIERBEND_CODEX_OFFICIAL_BASE`、`TIERBEND_CLAUDE_USAGE_URL`、`TIERBEND_CODEX_USAGE_URL`、`TIERBEND_CODEX_RESET_CREDITS_URL`。
+- 环境变量：`TIERBEND_HOME`、`TIERBEND_AGENTS_DIR`、`TIERBEND_LOCALAPPDATA`、`TIERBEND_APPDATA`、`TIERBEND_CODEX_OFFICIAL_BASE`、`TIERBEND_CLAUDE_OFFICIAL_BASE`、`TIERBEND_CLAUDE_USAGE_URL`、`TIERBEND_CODEX_USAGE_URL`、`TIERBEND_CODEX_RESET_CREDITS_URL`。
 
 ## 6. 验证方式
 
@@ -134,7 +138,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
   - 结构/文档守卫：`cargo test --no-default-features --test structure`
 - 全量（跨模块、公共行为或发版前）：`cargo test --no-default-features`；Windows 内存紧张时加 `CARGO_BUILD_JOBS=1`。
 - 构建：`cargo build --release`；桌面安装包 `.\scripts\build-desktop.ps1`；Docker `.\scripts\build-docker.ps1` 或 `docker compose up -d --build`。
-- 最近实际基线（2026-12-24）：`cargo test --no-default-features` 通过（71 单元 + 72 业务集成 + 结构守卫；最终数字以本次实际运行输出为准）。
+- 最近实际基线（2026-12-24，v0.3.43）：`cargo test --no-default-features` 通过（71 单元 + 75 业务集成 + 7 结构守卫；最终数字以本次实际运行输出为准）。
 - 只做文档/地图维护不跑全量测试；引用基线时注明日期，不把旧记录伪装成本次运行。
 
 ## 7. 禁区与注意事项
@@ -149,9 +153,9 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 
 ## 8. 当前状态与下一步
 
-- 当前版本：v0.3.42（2026-12-24）。
-- 本次结构整理：Rust 源码按 `foundation` / `protocol` / `scheduling` / `gateway` 分层；预设、配置模板、Agent 清单、图标、品牌图归入 `assets/`；集成测试拆为四个业务测试文件 + `tests/common/mod.rs`；新增 `tests/structure.rs` 结构守卫；根目录 `AGENTS.md` / `CLAUDE.md` 恢复为唯一地图入口。
-- 基线：71 单元 + 72 业务集成 + 结构守卫，本次实际运行通过（详见交付报告）。
+- 当前版本：v0.3.43（2026-12-24）。
+- 本次变更：Claude Code / Claude Desktop 接入改为 Tierbend 模式——官方模型保持可见并透明直通 Anthropic（仅回环监听，按请求临时只读本机 Claude 凭据，缺凭据 401 不回落池子）；聚合池模型以 `tb-claude-<slug>[1m]` / `claude-fable-tb-<6位数字>` 追加并走池调度；Claude Code 子 Agent 默认绑定聚合池模型，Desktop 子 Agent 跟随主模型（需完全重启）；日志/分析纳入 `claude-official` 与 Claude Desktop。
+- 基线：71 单元 + 75 业务集成 + 7 结构守卫，本次实际运行通过（详见交付报告）。
 - 待办/搁置：资源池精准额度适配、更多官方额度适配器、Gemini CLI 原生入站等 README 中列出的后续事项。
 
 ## 9. 跨会话协作约定

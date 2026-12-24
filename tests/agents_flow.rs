@@ -26,19 +26,34 @@ async fn claude_code_injection_cleans_conflicting_env_and_restores() {
         serde_json::from_str(&std::fs::read_to_string(claude_dir.join("settings.json")).unwrap()).unwrap();
     assert_eq!(injected["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:0");
     assert_eq!(injected["env"]["ANTHROPIC_AUTH_TOKEN"], "test-key");
-    assert_eq!(injected["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(injected["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(injected["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-haiku-5-5[1m]");
+    assert_eq!(injected["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-resp[1m]");
     assert_eq!(injected["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     assert_eq!(injected["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"], "0");
-    assert_eq!(injected["modelPicker"]["replaceBuiltInOptions"], true);
-    assert_eq!(injected["modelPicker"]["options"].as_array().unwrap().len(), 1);
-    assert_eq!(injected["modelPicker"]["options"][0]["model"], "haiku");
-    assert_eq!(injected["modelPicker"]["options"][0]["label"], "Haiku · m-resp");
-    assert!(injected["modelPicker"]["options"][0]["description"]
-        .as_str()
-        .unwrap()
-        .contains("Tierbend"));
+    assert_eq!(injected["hasCompletedOnboarding"], true);
+    // 不再写主模型/四个槽位环境变量：官方模型保持可见并直达 Anthropic
+    assert!(injected["env"].get("ANTHROPIC_MODEL").is_none(), "{injected}");
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert!(injected["env"].get(key).is_none(), "{key} in {injected}");
+    }
+    assert_eq!(injected["modelPicker"]["replaceBuiltInOptions"], false);
+    let options = injected["modelPicker"]["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2, "{injected}");
+    assert_eq!(options[0]["model"], "tb-claude-m-resp[1m]");
+    assert_eq!(options[0]["label"], "m-resp（go）");
+    assert_eq!(options[0]["description"], "go · upstream-ok · 1M");
+    assert_eq!(options[0]["behavesAs"], "claude-sonnet-5-5");
+    assert_eq!(options[1]["model"], "tb-claude-m-chat[1m]");
+    assert_eq!(options[1]["label"], "m-chat（ds）");
     assert_eq!(injected["env"]["KEEP"], "1");
     assert!(injected.get("model").is_none(), "{injected}");
     assert!(injected.get("primaryModel").is_none(), "{injected}");
@@ -116,22 +131,29 @@ async fn agent_injection_roundtrip_with_temp_home() {
     assert!(cards.iter().any(|c| c.id == "antigravity"));
     assert!(cards.iter().all(|c| !c.enabled));
 
-    // Claude Code：注入并保留旧字段
+    // Claude Code：注入并保留旧字段；官方模型保持可见，聚合池模型以 tb-claude-<slug>[1m] 发布
     runtime.enable(&cfg, "claude-code", None).unwrap();
     let claude_text = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
     let claude: Value = serde_json::from_str(&claude_text).unwrap();
     assert_eq!(claude["env"]["ANTHROPIC_BASE_URL"], "http://127.0.0.1:0");
     assert_eq!(claude["env"]["ANTHROPIC_AUTH_TOKEN"], "test-key");
-    assert_eq!(claude["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(claude["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(claude["env"]["ANTHROPIC_SMALL_FAST_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(claude["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-main");
-    assert_eq!(claude["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-haiku-5-5[1m]");
+    assert_eq!(claude["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-main[1m]");
     assert_eq!(claude["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     assert_eq!(claude["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"], "0");
+    assert!(claude["env"].get("ANTHROPIC_MODEL").is_none(), "{claude}");
+    assert!(claude["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none(), "{claude}");
+    assert!(claude["env"].get("ANTHROPIC_SMALL_FAST_MODEL").is_none(), "{claude}");
+    assert!(claude["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME").is_none(), "{claude}");
     assert!(claude["env"].get("ANTHROPIC_DEFAULT_SONNET_MODEL").is_none(), "{claude}");
     assert!(claude["env"].get("ANTHROPIC_DEFAULT_OPUS_MODEL").is_none(), "{claude}");
     assert!(claude["env"].get("ANTHROPIC_DEFAULT_FABLE_MODEL").is_none(), "{claude}");
+    assert_eq!(claude["modelPicker"]["replaceBuiltInOptions"], false);
+    let picker_opts = claude["modelPicker"]["options"].as_array().unwrap();
+    assert_eq!(picker_opts.len(), 1, "{claude}");
+    assert_eq!(picker_opts[0]["model"], "tb-claude-m-main[1m]");
+    assert_eq!(picker_opts[0]["label"], "m-main（go）");
+    assert_eq!(picker_opts[0]["description"], "go · upstream-ok · 1M");
+    assert_eq!(picker_opts[0]["behavesAs"], "claude-sonnet-5-5");
     assert_eq!(claude["env"]["KEEP"], "1");
     assert_eq!(claude["permissions"]["allow"][0], "Read");
     assert!(home.join(".claude.json").is_file());
@@ -141,7 +163,8 @@ async fn agent_injection_roundtrip_with_temp_home() {
     runtime.enable(&cfg, "claude-code", Some("m-main")).unwrap();
     let claude_again: Value =
         serde_json::from_str(&std::fs::read_to_string(home.join(".claude/settings.json")).unwrap()).unwrap();
-    assert_eq!(claude_again["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
+    assert_eq!(claude_again["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-main[1m]");
+    assert!(claude_again["env"].get("ANTHROPIC_MODEL").is_none(), "{claude_again}");
 
     // Codex：整体代理；主模型保持 ChatGPT 官方登录（openai_base_url 指向本机网关），池内模型发布到目录
     runtime.enable(&cfg, "codex", None).unwrap();
@@ -188,11 +211,32 @@ async fn agent_injection_roundtrip_with_temp_home() {
     assert_eq!(profile["inferenceGatewayBaseUrl"], "http://127.0.0.1:0");
     assert_eq!(profile["inferenceGatewayApiKey"], "test-key");
     let inference_models = profile["inferenceModels"].as_array().expect("desktop inferenceModels");
-    assert_eq!(inference_models.len(), 1);
-    assert_eq!(inference_models[0]["labelOverride"], "m-main");
-    let desktop_model_id = inference_models[0]["name"].as_str().unwrap();
-    assert!(desktop_model_id.starts_with("claude-haiku-"), "{desktop_model_id}");
-    assert_eq!(desktop_model_id, tierbend::agents::claude_desktop_model_id("m-main", "claude-haiku-5-5"));
+    // 官方 6 个模型在前（第一项即主模型），池模型随后
+    assert_eq!(inference_models.len(), 7, "{profile}");
+    let official = [
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-fable-5-2",
+        "claude-haiku-5-5",
+    ];
+    for (i, id) in official.iter().enumerate() {
+        assert_eq!(inference_models[i]["name"], *id, "{profile}");
+        assert_eq!(inference_models[i]["supports1m"], true);
+        assert_eq!(inference_models[i]["prefer1m"], true);
+        assert!(inference_models[i].get("labelOverride").is_none(), "{profile}");
+    }
+    assert_eq!(
+        inference_models[6]["name"],
+        tierbend::agents::claude_desktop_agg_id("m-main")
+    );
+    assert_eq!(inference_models[6]["labelOverride"], "go / m-main");
+    assert_eq!(inference_models[6]["supports1m"], true);
+    assert_eq!(inference_models[6]["prefer1m"], true);
+    for m in inference_models {
+        assert!(m.is_object(), "inferenceModels entries must be objects: {m}");
+    }
     let meta: Value = serde_json::from_str(
         &std::fs::read_to_string(localappdata.join("Claude-3p/configLibrary/_meta.json")).unwrap(),
     )
@@ -298,15 +342,17 @@ fn agent_preview_confirm_conflict_and_force_restore() {
     assert_eq!(preview_alt["default_model"], "m-alt");
     runtime.enable(&cfg, "claude-code", Some("m-alt")).unwrap();
     let injected_alt: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(injected_alt["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(injected_alt["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(injected_alt["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-alt");
+    assert_eq!(injected_alt["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-alt[1m]");
+    assert_eq!(injected_alt["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
+    assert!(injected_alt["env"].get("ANTHROPIC_MODEL").is_none(), "{injected_alt}");
+    assert_eq!(injected_alt["modelPicker"]["options"][0]["model"], "tb-claude-m-alt[1m]");
     let card = runtime.cards().into_iter().find(|c| c.id == "claude-code").unwrap();
     assert_eq!(card.model.as_deref(), Some("m-alt"));
     runtime.enable(&cfg, "claude-code", Some("")).unwrap();
     let injected_default: Value = serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(injected_default["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(injected_default["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-main");
+    assert_eq!(injected_default["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-main[1m]");
+    assert!(injected_default["env"].get("ANTHROPIC_MODEL").is_none(), "{injected_default}");
+    assert_eq!(injected_default["modelPicker"]["options"][0]["model"], "tb-claude-m-main[1m]");
     assert_eq!(runtime.cards().into_iter().find(|c| c.id == "claude-code").unwrap().model, None);
     assert!(runtime.enable(&cfg, "claude-code", Some("no-such-route")).is_err());
 
@@ -535,15 +581,16 @@ async fn claude_desktop_safe_model_id_and_count_tokens() {
     let fake = start_fake().await;
     let cfg = base_cfg(&providers_go_ds(fake), two_routes(), "", "m-resp");
     let proxy = spawn_proxy(&cfg).await;
-    let safe_id = tierbend::agents::claude_desktop_model_id("m-resp", "claude-haiku-5-5");
-    assert!(safe_id.starts_with("claude-haiku-"));
+    // 聚合模型 id（Claude Code 形态，带 [1m]）在 /v1/messages 走池内调度并还原为池别名
+    let agg_id = tierbend::agents::claude_code_agg_model_id("m-resp");
+    assert_eq!(agg_id, "tb-claude-m-resp[1m]");
 
     let resp = http()
         .post(url(&proxy, "/v1/messages"))
         .bearer_auth("test-key")
         .header("anthropic-version", "2023-06-01")
         .json(&json!({
-            "model": safe_id,
+            "model": agg_id,
             "max_tokens": 64,
             "messages": [{"role": "user", "content": "hi"}]
         }))
@@ -555,6 +602,25 @@ async fn claude_desktop_safe_model_id_and_count_tokens() {
     assert_eq!(body["type"], "message");
     assert_eq!(body["model"], "m-resp");
     assert_eq!(body["content"][0]["text"], "hello");
+
+    // Desktop 聚合 id 同样走池（隐藏关系的 FNV-1a hash）
+    let desktop_id = tierbend::agents::claude_desktop_agg_id("m-chat");
+    assert!(desktop_id.starts_with("claude-fable-tb-"));
+    let resp = http()
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .json(&json!({
+            "model": desktop_id,
+            "max_tokens": 64,
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["type"], "message");
+    assert_eq!(body["content"][0]["text"], "hello-chat");
 
     let resp = http()
         .post(url(&proxy, "/v1/messages/count_tokens"))
@@ -621,19 +687,13 @@ async fn agent_config_api_haiku_context_and_codex_catalog() {
         "claude-sonnet-5"
     );
     let cc = listed["agents"].as_array().unwrap().iter().find(|a| a["id"] == "claude-code").unwrap();
-    assert_eq!(
-        cc["config_fields"],
-        serde_json::json!(["haiku_model", "sonnet_model", "opus_model", "fable_model"])
-    );
+    assert_eq!(cc["config_fields"], serde_json::json!([]));
     assert!(cc["haiku_model"].is_null());
     assert!(cc["sonnet_model"].is_null());
     assert!(cc["opus_model"].is_null());
     assert!(cc["fable_model"].is_null());
     let desktop = listed["agents"].as_array().unwrap().iter().find(|a| a["id"] == "claude-desktop").unwrap();
-    assert_eq!(
-        desktop["config_fields"],
-        serde_json::json!(["haiku_model", "sonnet_model", "opus_model", "fable_model"])
-    );
+    assert_eq!(desktop["config_fields"], serde_json::json!([]));
     let codex = listed["agents"].as_array().unwrap().iter().find(|a| a["id"] == "codex").unwrap();
     assert_eq!(codex["config_fields"], serde_json::json!(["context_window"]));
     assert_eq!(codex["context_window"], 1_000_000);
@@ -641,17 +701,17 @@ async fn agent_config_api_haiku_context_and_codex_catalog() {
     assert_eq!(agy["config_fields"], serde_json::json!(["context_window"]));
     assert_eq!(agy["context_window"], 1_000_000);
 
-    // Claude Code：单独配置 Haiku 模型，默认值随主模型但可覆盖
+    // Claude Code：配置模型（子 Agent 默认）必须在当前聚合内；保存后写入子 Agent 环境变量
     let resp = admin
         .put(url(&proxy, "/api/agents/claude-code/config"))
-        .json(&json!({"aggregation": "all", "model": "m-resp", "haiku_model": "m-chat"}))
+        .json(&json!({"aggregation": "all", "model": "m-resp"}))
         .send()
         .await
         .unwrap();
     assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
     let bad = admin
         .put(url(&proxy, "/api/agents/claude-code/config"))
-        .json(&json!({"aggregation": "all", "model": "m-resp", "haiku_model": "no-such"}))
+        .json(&json!({"aggregation": "all", "model": "no-such"}))
         .send()
         .await
         .unwrap();
@@ -667,10 +727,21 @@ async fn agent_config_api_haiku_context_and_codex_catalog() {
         &std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(cc_json["env"]["ANTHROPIC_MODEL"], "claude-sonnet-5-5[1m]");
-    assert_eq!(cc_json["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc_json["env"]["ANTHROPIC_SMALL_FAST_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc_json["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-chat");
+    assert_eq!(cc_json["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-resp[1m]");
+    assert_eq!(cc_json["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
+    assert!(cc_json["env"].get("ANTHROPIC_MODEL").is_none(), "{cc_json}");
+    assert!(cc_json["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none(), "{cc_json}");
+    assert!(cc_json["env"].get("ANTHROPIC_SMALL_FAST_MODEL").is_none(), "{cc_json}");
+    assert!(cc_json["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME").is_none(), "{cc_json}");
+    assert_eq!(cc_json["modelPicker"]["replaceBuiltInOptions"], false);
+    let picker = cc_json["modelPicker"]["options"].as_array().unwrap();
+    assert_eq!(picker.len(), 2, "{cc_json}");
+    assert_eq!(picker[0]["model"], "tb-claude-m-resp[1m]");
+    assert_eq!(picker[0]["label"], "m-resp（go）");
+    assert_eq!(picker[0]["description"], "go · upstream-ok · 1M");
+    assert_eq!(picker[0]["behavesAs"], "claude-sonnet-5-5");
+    assert_eq!(picker[1]["model"], "tb-claude-m-chat[1m]");
+    assert_eq!(picker[1]["label"], "m-chat（ds）");
     let listed: Value = admin
         .get(url(&proxy, "/api/agents"))
         .send()
@@ -680,7 +751,7 @@ async fn agent_config_api_haiku_context_and_codex_catalog() {
         .await
         .unwrap();
     let cc2 = listed["agents"].as_array().unwrap().iter().find(|a| a["id"] == "claude-code").unwrap();
-    assert_eq!(cc2["haiku_model"], "m-chat");
+    assert_eq!(cc2["model"], "m-resp");
     assert_eq!(cc2["enabled"], true);
 
     // 已接入的 Claude Code 置顶到第一位（其余保持固定顺序）
@@ -787,17 +858,10 @@ async fn claude_native_model_slot_mappings_code_and_desktop() {
     let proxy = spawn_proxy_with_agents(&cfg_yaml, runtime).await;
     let admin = http();
 
-    // Claude Code：四个官方原生模型槽位分别映射到不同池内模型
+    // Claude Code：模型即子 Agent 默认模型；官方模型保持可见，聚合池模型以 tb-claude-*[1m] 追加
     let resp = admin
         .put(url(&proxy, "/api/agents/claude-code/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "m-chat",
-            "sonnet_model": "m-resp",
-            "opus_model": "m-chat",
-            "fable_model": "m-chat"
-        }))
+        .json(&json!({"aggregation": "all", "model": "m-chat"}))
         .send()
         .await
         .unwrap();
@@ -813,27 +877,30 @@ async fn claude_native_model_slot_mappings_code_and_desktop() {
         &std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(cc["env"]["ANTHROPIC_MODEL"], "claude-sonnet-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_SMALL_FAST_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-chat");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"], "claude-sonnet-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "claude-opus-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_FABLE_MODEL"], "claude-fable-5-2[1m]");
+    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-chat[1m]");
+    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
+    for key in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
+    let picker = cc["modelPicker"]["options"].as_array().unwrap();
+    assert_eq!(picker.len(), 2, "{cc}");
+    assert_eq!(picker[0]["model"], "tb-claude-m-chat[1m]");
+    assert_eq!(picker[0]["label"], "m-chat（ds）");
+    assert_eq!(picker[0]["description"], "ds · upstream-chat · 1M");
+    assert_eq!(picker[0]["behavesAs"], "claude-sonnet-5-5");
+    assert_eq!(picker[1]["model"], "tb-claude-m-resp[1m]");
+    assert_eq!(picker[1]["label"], "m-resp（go）");
 
-    // Claude Desktop：未显式映射的模型默认 haiku；指定 Sonnet 槽位的模型编码为 claude-sonnet-*
-    let resp = admin
-        .put(url(&proxy, "/api/agents/claude-desktop/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "m-resp",
-            "sonnet_model": "m-chat"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
+    // Claude Desktop：官方 6 项在前 + 池模型 claude-fable-tb-<6位>，profile 文件名 / _meta 仍为 UUID
     let resp = admin
         .post(url(&proxy, "/api/agents/claude-desktop/enable"))
         .json(&json!({"confirm": true}))
@@ -850,18 +917,30 @@ async fn claude_native_model_slot_mappings_code_and_desktop() {
     )
     .unwrap();
     let models = profile["inferenceModels"].as_array().unwrap();
-    let main = models.iter().find(|m| m["labelOverride"] == "m-resp").unwrap();
-    let chat = models.iter().find(|m| m["labelOverride"] == "m-chat").unwrap();
-    let main_id = main["name"].as_str().unwrap();
-    let chat_id = chat["name"].as_str().unwrap();
-    // profile 只发布 Claude Desktop 校验器认可的标准 Anthropic route 名，池内别名放在 labelOverride
-    assert_eq!(main_id, "claude-haiku-5-5");
-    assert_eq!(chat_id, "claude-sonnet-5");
-    assert_eq!(main_id, tierbend::agents::claude_desktop_model_id_for("m-resp", "haiku", "claude-haiku-5-5"));
-    assert_eq!(chat_id, tierbend::agents::claude_desktop_model_id_for("m-chat", "sonnet", "claude-sonnet-5-5"));
+    assert_eq!(models.len(), 8, "{profile}");
+    assert_eq!(models[0]["name"], "claude-opus-5-6");
+    assert_eq!(models[5]["name"], "claude-haiku-5-5");
+    let resp_id = tierbend::agents::claude_desktop_agg_id("m-resp");
+    let chat_id = tierbend::agents::claude_desktop_agg_id("m-chat");
+    for id in [&resp_id, &chat_id] {
+        assert!(id.starts_with("claude-fable-tb-"), "{id}");
+        let digits = &id["claude-fable-tb-".len()..];
+        assert_eq!(digits.len(), 6);
+        assert!(digits.chars().all(|c| c.is_ascii_digit()), "{id}");
+    }
+    let default_entry = models.iter().find(|m| m["name"] == resp_id.as_str()).unwrap();
+    assert_eq!(default_entry["labelOverride"], "go / m-resp");
+    assert_eq!(default_entry["supports1m"], true);
+    assert_eq!(default_entry["prefer1m"], true);
+    let chat_entry = models.iter().find(|m| m["name"] == chat_id.as_str()).unwrap();
+    assert_eq!(chat_entry["labelOverride"], "ds / m-chat");
+    assert_eq!(chat_entry["supports1m"], true);
+    assert_eq!(chat_entry["prefer1m"], true);
+    // 默认池模型排第一
+    assert_eq!(models[6]["name"], resp_id.as_str());
 
-    // 两个原生家族 ID 均可被 /v1/messages 解析回对应池内模型
-    for (id, expect_model) in [(main_id, "m-resp"), (chat_id, "m-chat")] {
+    // 两个池模型 id 均可被 /v1/messages 解析回对应池内模型
+    for (id, expect_model) in [(&resp_id, "m-resp"), (&chat_id, "m-chat")] {
         let resp = admin
             .post(url(&proxy, "/v1/messages"))
             .bearer_auth("test-key")
@@ -878,57 +957,30 @@ async fn claude_native_model_slot_mappings_code_and_desktop() {
         let body: Value = resp.json().await.unwrap();
         assert_eq!(body["model"], expect_model, "id={id} body={body}");
     }
-    // 带日期 / [1m] / anthropic 前缀的官方角色名同样按槽位解析；未映射槽位回落聚合默认模型
-    for (id, expect_model) in [
-        ("claude-haiku-4-5-20251001", "m-resp"),
-        ("anthropic/claude-sonnet-5-5", "m-chat"),
-        ("claude-sonnet-5-5[1m]", "m-chat"),
-        ("claude-opus-5", "m-resp"),
-    ] {
-        let resp = admin
-            .post(url(&proxy, "/v1/messages"))
-            .bearer_auth("test-key")
-            .json(&json!({"model": id, "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), 200, "id={id}");
-        let body: Value = resp.json().await.unwrap();
-        assert_eq!(body["model"], expect_model, "id={id} body={body}");
-    }
-    // 兼容旧版 claude-fable-* 安全 ID（未映射按 fable → opus → 默认模型回落）
-    let legacy_id = tierbend::agents::claude_desktop_model_id_for("m-resp", "fable", "claude-fable-5-2");
+    // 伪造的 Desktop 聚合 id 返回 400，不回落
     let resp = admin
         .post(url(&proxy, "/v1/messages"))
         .bearer_auth("test-key")
-        .json(&json!({"model": legacy_id, "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
+        .json(&json!({"model": "claude-fable-tb-999999", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
         .send()
         .await
         .unwrap();
-    assert_eq!(resp.status(), 200);
-
-    // Claude Code 请求带 claude-cli UA 时按 Claude Code 自己的槽位解析，不串用 Desktop 配置
-    for (id, expect_model) in [
-        ("claude-haiku-5-5[1m]", "m-chat"),
-        ("claude-sonnet-5-5[1m]", "m-resp"),
-        ("claude-opus-5-5[1m]", "m-chat"),
-        ("claude-fable-5-2[1m]", "m-chat"),
-        ("claude-sonnet-5[1m]", "m-resp"),
-        ("claude-opus-5[1m]", "m-chat"),
-        ("claude-fable-5[1m]", "m-chat"),
-    ] {
+    assert_eq!(resp.status(), 400);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    // 官方模型名在无凭据（临时 HOME 无 .claude/.credentials.json）时 401，不回落池子
+    for id in ["claude-sonnet-5-5", "anthropic/claude-opus-5-6", "claude-sonnet-5-5[1m]"] {
         let resp = admin
-            .post(url(&proxy, "/v1/messages?beta=true"))
+            .post(url(&proxy, "/v1/messages"))
             .bearer_auth("test-key")
-            .header("user-agent", "claude-cli/2.1.352 (external, sdk-cli)")
-            .header("x-app", "cli")
+            .header("anthropic-version", "2023-06-01")
             .json(&json!({"model": id, "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
             .send()
             .await
             .unwrap();
-        assert_eq!(resp.status(), 200, "id={id}");
+        assert_eq!(resp.status(), 401, "id={id}");
         let body: Value = resp.json().await.unwrap();
-        assert_eq!(body["model"], expect_model, "id={id} body={body}");
+        assert_eq!(body["error"]["type"], "authentication_error", "id={id} body={body}");
     }
 }
 
@@ -951,46 +1003,7 @@ async fn claude_slots_default_only_haiku_and_official_option() {
     let proxy = spawn_proxy_with_agents(&cfg_yaml, runtime).await;
     let admin = http();
 
-    // Claude Code 默认：只映射 Haiku / 快速模型槽位，其余槽位不写环境变量（保持官方原生模型）
-    let resp = admin
-        .post(url(&proxy, "/api/agents/claude-code/enable"))        .json(&json!({"confirm": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let cc: Value = serde_json::from_str(
-        &std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(cc["env"]["ANTHROPIC_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_SMALL_FAST_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME"], "m-resp");
-    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-haiku-5-5[1m]");
-    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_SONNET_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_OPUS_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_FABLE_MODEL").is_none(), "{cc}");
-    assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], true);
-    assert_eq!(cc["modelPicker"]["options"].as_array().unwrap().len(), 1);
-    assert_eq!(cc["modelPicker"]["options"][0]["model"], "haiku");
-    assert_eq!(cc["modelPicker"]["options"][0]["label"], "Haiku · m-resp");
-
-    // 显式选择「官方原生模型（不映射）」-> 写入时移除对应环境变量；选择跟随默认 -> 写入默认模型
-    let resp = admin
-        .put(url(&proxy, "/api/agents/claude-code/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "__official__",
-            "sonnet_model": "__default__",
-            "opus_model": "m-chat",
-            "fable_model": "__official__"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
+    // Claude Code 默认：子 Agent 默认模型指向聚合默认模型 tb-claude-*[1m]
     let resp = admin
         .post(url(&proxy, "/api/agents/claude-code/enable"))
         .json(&json!({"confirm": true}))
@@ -1002,142 +1015,96 @@ async fn claude_slots_default_only_haiku_and_official_option() {
         &std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
     )
     .unwrap();
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("ANTHROPIC_SMALL_FAST_MODEL").is_none(), "{cc}");
-    assert_eq!(cc["env"]["ANTHROPIC_MODEL"], "claude-sonnet-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"], "claude-sonnet-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"], "claude-opus-5-5[1m]");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL_NAME"], "m-resp");
-    assert_eq!(cc["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL_NAME"], "m-chat");
-    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-sonnet-5-5[1m]");
+    assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-resp[1m]");
     assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
-    assert!(cc["env"].get("ANTHROPIC_DEFAULT_FABLE_MODEL").is_none(), "{cc}");
-    assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], true);
+    for key in [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
     let picker = cc["modelPicker"]["options"].as_array().unwrap();
     assert_eq!(picker.len(), 2, "{cc}");
-    assert_eq!(picker[0]["model"], "sonnet");
-    assert_eq!(picker[0]["label"], "Sonnet · m-resp");
-    assert_eq!(picker[1]["model"], "opus");
-    assert_eq!(picker[1]["label"], "Opus · m-chat");
+    assert_eq!(picker[0]["model"], "tb-claude-m-resp[1m]");
+    assert_eq!(picker[0]["label"], "m-resp（go）");
+    assert_eq!(picker[1]["model"], "tb-claude-m-chat[1m]");
 
-    // Claude Desktop 默认：只发布 Haiku 一个映射，且 profile 文件名 / _meta.appliedId 均为 UUID
+    // Claude Code 聚合 id：带 x-app: cli 走池 Go-1，body.model 回到池别名
     let resp = admin
-        .post(url(&proxy, "/api/agents/claude-desktop/enable"))
-        .json(&json!({"confirm": true}))
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .header("anthropic-version", "2023-06-01")
+        .header("user-agent", "claude-cli/2.1.355 (external, sdk-cli)")
+        .header("x-app", "cli")
+        .json(&json!({"model": "tb-claude-m-resp[1m]", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
         .send()
         .await
         .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let profile_path = format!(
-        "Claude-3p/configLibrary/{}.json",
-        tierbend::agents::CLAUDE_DESKTOP_PROFILE_ID
-    );
-    let profile: Value = serde_json::from_str(
-        &std::fs::read_to_string(localappdata.join(&profile_path)).unwrap(),
-    )
-    .unwrap();
-    let models = profile["inferenceModels"].as_array().unwrap();
-    assert_eq!(models.len(), 1, "{profile}");
-    assert_eq!(models[0]["labelOverride"], "m-resp");
-    assert_eq!(models[0]["name"], "claude-haiku-5-5");
-    assert_eq!(models[0]["name"], tierbend::agents::claude_desktop_model_id("m-resp", "claude-haiku-5-5"));
-    let meta: Value = serde_json::from_str(
-        &std::fs::read_to_string(localappdata.join("Claude-3p/configLibrary/_meta.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(meta["appliedId"], tierbend::agents::CLAUDE_DESKTOP_PROFILE_ID);
-    assert!(meta["entries"]
-        .as_array()
+    assert_eq!(resp.status(), 200);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["type"], "message");
+    assert_eq!(body["model"], "m-resp");
+    assert_eq!(body["content"][0]["text"], "hello");
+
+    // 子 Agent 请求（带 __SUBAGENT_MARKER__）：池请求日志 subagent=1、app=Claude Code
+    let resp = admin
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .header("user-agent", "claude-cli/2.1.355 (external, sdk-cli)")
+        .header("x-app", "cli")
+        .json(&json!({
+            "model": "tb-claude-m-chat[1m]",
+            "max_tokens": 64,
+            "system": "You are a subagent __SUBAGENT_MARKER__",
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["model"], "m-chat");
+
+    // 不存在的聚合模型 id：400 且不新增池请求
+    let db_path = proxy._tmp.path().join("test.db");
+    let count_rows = |db: &std::path::Path| -> i64 {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.query_row("SELECT COUNT(*) FROM requests WHERE provider NOT IN ('codex-official','claude-official')", [], |r| r.get(0)).unwrap()
+    };
+    let before = count_rows(&db_path);
+    let resp = admin
+        .post(url(&proxy, "/v1/messages"))
+        .bearer_auth("test-key")
+        .header("x-app", "cli")
+        .json(&json!({"model": "tb-claude-nope[1m]", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(count_rows(&db_path), before);
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let rows: Vec<(String, i64, String)> = conn
+        .prepare("SELECT app, subagent, path FROM requests ORDER BY id ASC")
         .unwrap()
-        .iter()
-        .any(|e| e["id"] == tierbend::agents::CLAUDE_DESKTOP_PROFILE_ID && e["name"] == "Tierbend"));
-
-    // 显式映射 Sonnet / Opus、其余不映射：只发布这两个槽位
-    let resp = admin
-        .put(url(&proxy, "/api/agents/claude-desktop/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "__official__",
-            "sonnet_model": "m-chat",
-            "opus_model": "__default__",
-            "fable_model": "__official__"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let resp = admin
-        .post(url(&proxy, "/api/agents/claude-desktop/enable"))
-        .json(&json!({"confirm": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let profile: Value = serde_json::from_str(
-        &std::fs::read_to_string(localappdata.join(&profile_path)).unwrap(),
-    )
-    .unwrap();
-    let models = profile["inferenceModels"].as_array().unwrap();
-    assert_eq!(models.len(), 2, "{profile}");
-    assert_eq!(models[0]["name"], "claude-sonnet-5");
-    assert_eq!(models[0]["name"], tierbend::agents::claude_desktop_model_id_for("m-chat", "sonnet", "claude-sonnet-5-5"));
-    assert_eq!(models[0]["labelOverride"], "m-chat");
-    assert_eq!(models[1]["name"], "claude-opus-5");
-    assert_eq!(models[1]["name"], tierbend::agents::claude_desktop_model_id_for("m-resp", "opus", "claude-opus-5-5"));
-    assert_eq!(models[1]["labelOverride"], "m-resp");
-
-    // 全部槽位都不映射时 Claude Desktop 没有可发布模型，写入预览应明确拒绝
-    let resp = admin
-        .put(url(&proxy, "/api/agents/claude-desktop/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "__official__",
-            "sonnet_model": "__official__",
-            "opus_model": "__official__",
-            "fable_model": "__official__"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let resp = admin
-        .post(url(&proxy, "/api/agents/claude-desktop/enable"))
-        .json(&json!({"confirm": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 400, "{}", resp.text().await.unwrap());
-
-    // Claude Code 全部槽位都设为官方原生模型时，不写入子 Agent 模型与 FORCE
-    let resp = admin
-        .put(url(&proxy, "/api/agents/claude-code/config"))
-        .json(&json!({
-            "aggregation": "all",
-            "model": "m-resp",
-            "haiku_model": "__official__",
-            "sonnet_model": "__official__",
-            "opus_model": "__official__",
-            "fable_model": "__official__"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let resp = admin
-        .post(url(&proxy, "/api/agents/claude-code/enable"))
-        .json(&json!({"confirm": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 200, "{}", resp.text().await.unwrap());
-    let cc: Value = serde_json::from_str(
-        &std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(cc["env"].get("CLAUDE_CODE_SUBAGENT_MODEL").is_none(), "{cc}");
-    assert!(cc["env"].get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE").is_none(), "{cc}");
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows[0].0, "Claude Code");
+    assert_eq!(rows[0].1, 0);
+    assert_ne!(rows[0].2, "official");
+    assert_eq!(rows[1].0, "Claude Code");
+    assert_eq!(rows[1].1, 1);
+    assert_ne!(rows[1].2, "official");
 }
 
 #[tokio::test]
@@ -1640,4 +1607,3 @@ async fn agent_config_path_override_writes_custom_file_and_restores() {
         .unwrap();
     assert_eq!(resp.status(), 400, "{}", resp.text().await.unwrap());
 }
-

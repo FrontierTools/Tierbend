@@ -1081,6 +1081,9 @@ async fn official_quota_api_returns_codex_and_claude_with_comparison_and_log_mod
     seed_request(&store, &db_path, now - 8 * 86_400, "gpt-old", "codex-official", "Codex", "official", false, 10, 5);
     seed_request(&store, &db_path, now - 90, "gpt-6.3-mini", "codex-official", "Codex", "official", false, 20, 10);
     seed_request(&store, &db_path, now - 120, "m-chat", "ds", "Claude Code", "direct", true, 200, 100);
+    // Claude 官方直通：Claude Desktop 主 Agent 走官方由 claude-official 记录；Claude Code 主 Agent 官方也可计入
+    seed_request(&store, &db_path, now - 110, "claude-sonnet-5-5", "claude-official", "Claude Desktop", "official", false, 30, 20);
+    seed_request(&store, &db_path, now - 100, "claude-opus-5-6", "claude-official", "Claude Code", "official", false, 40, 10);
 
     let payload: Value = http()
         .get(url(&proxy, "/api/official-quota"))
@@ -1126,7 +1129,9 @@ async fn official_quota_api_returns_codex_and_claude_with_comparison_and_log_mod
         .collect();
     assert!(names.contains(&"five_hour") && names.contains(&"seven_day_opus"), "{claude}");
     let cl = &claude["comparison"];
-    assert_eq!(cl["native_tokens"], 0, "{cl}");
+    // Claude Code + Claude Desktop 合并：Claude Code 官方 50 + Claude Desktop 官方 50
+    assert_eq!(cl["native_tokens"], 100, "{cl}");
+    assert_eq!(cl["native_requests"], 2, "{cl}");
     assert_eq!(cl["pool_tokens"], 300, "{cl}");
     assert_eq!(cl["saved_tokens"], 300, "{cl}");
 
@@ -1135,21 +1140,24 @@ async fn official_quota_api_returns_codex_and_claude_with_comparison_and_log_mod
     let tu = &payload["tierbend_usage"];
     for key in ["5h", "day", "week"] {
         let agents = tu[key]["agents"].as_array().unwrap();
-        assert_eq!(agents.len(), 2, "{tu}");
-        assert_eq!(agents[0]["app"], "Claude Code", "{tu}");
-        assert_eq!(agents[0]["native_tokens"], 0, "{tu}");
-        assert_eq!(agents[0]["pool_tokens"], 300, "{tu}");
-        assert_eq!(agents[1]["app"], "Codex", "{tu}");
-        assert_eq!(agents[1]["native_tokens"], 180, "{tu}");
-        assert_eq!(agents[1]["pool_tokens"], 1500, "{tu}");
-        assert_eq!(agents[1]["native_requests"], 2, "{tu}");
+        assert_eq!(agents.len(), 3, "{tu}");
+        assert_eq!(agents[0]["app"], "Claude Desktop", "{tu}");
+        assert_eq!(agents[0]["native_tokens"], 50, "{tu}");
+        assert_eq!(agents[1]["app"], "Claude Code", "{tu}");
+        assert_eq!(agents[1]["native_tokens"], 50, "{tu}");
+        assert_eq!(agents[1]["pool_tokens"], 300, "{tu}");
+        assert_eq!(agents[2]["app"], "Codex", "{tu}");
+        assert_eq!(agents[2]["native_tokens"], 180, "{tu}");
+        assert_eq!(agents[2]["pool_tokens"], 1500, "{tu}");
+        assert_eq!(agents[2]["native_requests"], 2, "{tu}");
     }
     let month_agents = tu["month"]["agents"].as_array().unwrap();
-    assert_eq!(month_agents.len(), 2, "{tu}");
-    assert_eq!(month_agents[0]["app"], "Claude Code", "{tu}");
-    assert_eq!(month_agents[1]["app"], "Codex", "{tu}");
-    assert_eq!(month_agents[1]["native_tokens"], 195, "{tu}");
-    assert_eq!(month_agents[1]["pool_tokens"], 1500, "{tu}");
+    assert_eq!(month_agents.len(), 3, "{tu}");
+    assert_eq!(month_agents[0]["app"], "Claude Desktop", "{tu}");
+    assert_eq!(month_agents[1]["app"], "Claude Code", "{tu}");
+    assert_eq!(month_agents[2]["app"], "Codex", "{tu}");
+    assert_eq!(month_agents[2]["native_tokens"], 195, "{tu}");
+    assert_eq!(month_agents[2]["pool_tokens"], 1500, "{tu}");
 
     // OAuth-only 预设（例如 GitHub Copilot）不进入添加供应商页面。
     let presets: Value = http()
