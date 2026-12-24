@@ -584,10 +584,10 @@ pub const REASONING_EFFORT_LEVELS: &[&str] = &[
     "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
 ];
 
-/// presets.yaml 内置预设的思考强度档位（嵌入二进制，运行期与外部文件解耦）。
-const PRESETS_YAML: &str = include_str!("../presets.yaml");
+/// assets/config/presets.yaml 内置预设的思考强度档位（嵌入二进制，运行期与外部文件解耦）。
+const PRESETS_YAML: &str = include_str!("../../assets/config/presets.yaml");
 
-/// 按供应商预设 id/名称查 presets.yaml 声明的 `reasoning_effort_levels`。
+/// 按供应商预设 id/名称查 assets/config/presets.yaml 声明的 `reasoning_effort_levels`。
 pub fn preset_reasoning_levels(id_or_name: &str) -> Option<Vec<String>> {
     static CACHE: std::sync::OnceLock<Vec<(String, String, Vec<String>)>> = std::sync::OnceLock::new();
     let table = CACHE.get_or_init(|| {
@@ -686,7 +686,7 @@ impl ProviderConfig {
     }
 
     /// 上游声明的有效思考档位：优先供应商显式声明；未声明时按 preset/名称
-    /// 回落 presets.yaml 的预设档位（例如 OpenCode Go 的 low/high/max）。
+    /// 回落 assets/config/presets.yaml 的预设档位（例如 OpenCode Go 的 low/high/max）。
     pub fn effective_reasoning_levels(&self) -> Vec<String> {
         if !self.supports_reasoning_effort {
             return Vec::new();

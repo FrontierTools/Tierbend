@@ -110,7 +110,7 @@ fn prune_old_logs(cfg: &config::Config) {
     }
 }
 
-const DEFAULT_CONFIG: &str = include_str!("../assets/default-config.yaml");
+const DEFAULT_CONFIG: &str = include_str!("../assets/config/default.yaml");
 
 fn app_config_dir() -> PathBuf {
     if let Some(v) = std::env::var_os("APPDATA") {
@@ -410,7 +410,7 @@ fn run_desktop(config_path: &str) -> anyhow::Result<()> {
         .setup(move |app| {
             let handle = app.handle().clone();
             let menu = build_menu(&handle, &shared_setup)?;
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../assets/icons/32x32.png"))?;
             let _tray = TrayIconBuilder::with_id("tierbend-tray")
                 .icon(icon)
                 .tooltip("Tierbend")
@@ -438,7 +438,7 @@ fn run_desktop(config_path: &str) -> anyhow::Result<()> {
                 .inner_size(1180.0, 820.0)
                 .min_inner_size(900.0, 620.0)
                 .center()
-                .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?)?
+                .icon(tauri::image::Image::from_bytes(include_bytes!("../assets/icons/icon.png"))?)?
                 .initialization_script(&init_script)
                 .build()?;
 

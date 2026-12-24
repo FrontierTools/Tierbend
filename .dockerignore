@@ -17,4 +17,4 @@ config.yaml
 keys.env
 .env
 *.log
-Tierbend.png
+assets/brand/Tierbend.png

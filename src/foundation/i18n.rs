@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::Value;
 
-const EN_JSON: &str = include_str!("../web/i18n_en.json");
+const EN_JSON: &str = include_str!("../../web/i18n_en.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
