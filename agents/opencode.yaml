@@ -1,0 +1,10 @@
+id: opencode
+name: OpenCode
+protocol: openai
+logo: provider-opencode-go.svg
+summary: 在 ~/.config/opencode/opencode.json 注册 tierbend 供应商（OpenAI 兼容，含当前聚合全部模型）；在 OpenCode 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.config/opencode/opencode.json"
+    path_candidates: ["{home}/.config/opencode/opencode.jsonc"]
+    format: json5
+    inject: [opencode_provider]

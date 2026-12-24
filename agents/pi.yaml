@@ -1,0 +1,9 @@
+id: pi
+name: Pi
+protocol: openai
+logo: provider-openai.svg
+summary: 在 ~/.pi/agent/models.json 的 providers.tierbend 写入 OpenAI 兼容供应商与聚合模型表；在 Pi 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.pi/agent/models.json"
+    format: json5
+    inject: [pi_provider]

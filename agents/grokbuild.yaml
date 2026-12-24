@@ -1,0 +1,10 @@
+id: grokbuild
+name: Grok Build
+protocol: responses
+logo: provider-openai.svg
+base: v1
+summary: 写入 ~/.grok/config.toml 的模型表，发布当前聚合全部模型并指向本机 Responses 网关；需重启 Grok Build。
+targets:
+  - path: "{home}/.grok/config.toml"
+    format: toml
+    inject: [grok_provider]

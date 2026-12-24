@@ -1,0 +1,443 @@
+# 内置供应商预设（端点/请求格式/额度查询机制核对目录）
+# 字段说明：
+#   endpoints.openai_chat / openai_responses / anthropic: 双协议端点；null 表示未核对/不提供
+#   wire: 本代理出站建议使用的上游协议（responses=Responses 直通，chat=Chat Completions 翻译）
+#   quota: 套餐/余额/剩余额度查询机制（endpoint/method/auth/windows/notes）
+#   verified: 端点是否已核对；verified_at: 核对日期；source: 来源
+# 本轮来源：CC Switch（MIT）内置预设与 coding_plan.rs / balance.rs 源码、各官方文档；
+# 仅作为端点与额度机制目录，Tierbend 运行时不依赖 CC Switch。
+
+- id: deepseek
+  name: DeepSeek
+  category: model
+  keywords: [深度求索, 深度, ds]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.deepseek.com/v1
+    openai_responses: null
+    anthropic: https://api.deepseek.com/anthropic
+  quota:
+    kind: balance
+    method: GET
+    endpoint: https://api.deepseek.com/user/balance
+    auth: bearer
+    windows: [balance]
+    note: 仅余额；需配置周期预算才能折算百分比，否则只展示余额、不参与三层百分比调度。
+  models: [deepseek-chat, deepseek-reasoner]
+  reasoning_effort_levels: [low, high, max]
+  verified: true
+  verified_at: 2026-12-17
+  source: 官方文档 + CC Switch balance.rs
+  notes: OpenAI Chat 与 Anthropic Messages 双端点；也是 CC Switch 内置供应商之一。
+
+- id: opencode-go
+  name: OpenCode
+  category: third_party
+  keywords: [opencode, go, 编程套餐, coding plan, zen, console, 余额, payg, 按量]
+  auth: bearer
+  wire: responses
+  headers:
+    x-opencode-session: "{session}"
+  forward_headers: [originator]
+  endpoints:
+    openai_chat: https://opencode.ai/inference/go/openai/v1
+    openai_responses: https://opencode.ai/zen/go/v1
+    anthropic: https://opencode.ai/inference/go/anthropic
+  billing_options:
+    - id: plan
+      label: 套餐
+      hint: OpenCode Go 套餐（5 小时 / 周 / 月额度）
+      provider_name: opencode-go
+      wire: responses
+      base_url: https://opencode.ai/zen/go/v1
+      usage_url: https://opencode.ai/zen/go/v1/usage
+    - id: balance
+      label: 余额
+      hint: OpenCode Zen / Console 按量余额（请求从余额扣费，402 表示余额不足）
+      provider_name: opencode-zen
+      wire: responses
+      base_url: https://opencode.ai/inference/openai/v1
+      usage_url: ""
+  quota:
+    kind: coding_plan
+    method: GET
+    endpoint: https://opencode.ai/zen/go/v1/usage
+    auth: bearer
+    windows: [5h, weekly, monthly]
+    note: '套餐走官方 usage 端点（百分比 + resetsAt；5h=月度额度20%，周=50%，周一00:00 UTC重置，月按账单周期）；余额（OpenCode Zen）按量扣费，无公开余额接口，仅展示本地请求统计。'
+  models: [deepseek-v4.1-flash, glm-5.3, gpt-5.6-luna, kimi-k3.1-pro]
+  reasoning_effort_levels: [low, high, max]
+  verified: true
+  verified_at: 2026-12-22
+  source: OpenCode 官方文档 / Console harnesses
+  notes: '套餐需要 x-opencode-session；usage 只认 Authorization: Bearer；余额模式使用 https://opencode.ai/inference/openai/v1 按量计费。'
+
+- id: openai
+  name: OpenAI
+  category: model
+  keywords: [gpt, chatgpt, 官方, oa]
+  auth: bearer
+  wire: responses
+  endpoints:
+    openai_chat: https://api.openai.com/v1
+    openai_responses: https://api.openai.com/v1
+    anthropic: null
+  quota:
+    kind: org_cost_api
+    method: GET
+    endpoint: https://api.openai.com/v1/organization/costs
+    auth: admin_key
+    windows: [balance_or_monthly_org]
+    note: 普通推理 Key 没有余额接口；组织管理员可用 Costs API，不能直接当单 Key 实时余额。
+  models: [gpt-5.1]
+  reasoning_effort_levels: [minimal, low, medium, high, xhigh, max]
+  verified: true
+  verified_at: 2026-12-17
+  source: 官方文档
+  notes: 官方 Responses/Chat；Anthropic 客户端由代理翻译层转换，不宣称原生 Anthropic 端点。
+
+- id: zhipu
+  name: 智谱 BigModel
+  category: model
+  keywords: [智谱, bigmodel, glm]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://open.bigmodel.cn/api/paas/v4
+    openai_responses: null
+    anthropic: https://open.bigmodel.cn/api/anthropic
+  quota:
+    kind: coding_plan
+    method: GET
+    endpoint: https://open.bigmodel.cn/api/monitor/usage/quota/limit
+    auth: raw_key
+    windows: [5h, weekly, monthly]
+    note: 响应给 token 额度限制/重置时间；Authorization 不加 Bearer；另可按量余额 GET /api/biz/account/query-customer-account-report。
+  models: [glm-4.6]
+  verified: true
+  verified_at: 2026-12-17
+  source: CC Switch coding_plan.rs / balance.rs + 官方文档
+  notes: OpenAI Chat 兼容 + Anthropic 端点；海外站把 open.bigmodel.cn 换为 api.z.ai。
+
+- id: kimi
+  name: Kimi (Moonshot)
+  category: model
+  keywords: [月之暗面, moonshot, k2]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.moonshot.cn/v1
+    openai_responses: null
+    anthropic: https://api.moonshot.cn/anthropic
+  quota:
+    kind: coding_plan
+    method: GET
+    endpoint: https://api.kimi.com/coding/v1/usages
+    auth: bearer
+    windows: [5h, weekly, monthly]
+    note: Kimi For Coding 使用 api.kimi.com/coding/v1/usages（海外 api.kimi.ai/coding/v1/usages）；普通按量 API 无公开余额接口。
+  models: [kimi-k3.1-pro]
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + coding_plan.rs（Kimi For Coding）
+  notes: 海外站为 api.moonshot.ai / api.kimi.ai；coding plan 与普通 API 地址不同。
+
+- id: minimax
+  name: MiniMax
+  category: model
+  keywords: [海螺, mini max]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.minimaxi.com/v1
+    openai_responses: null
+    anthropic: https://api.minimaxi.com/anthropic
+  quota:
+    kind: coding_plan
+    method: GET
+    endpoint: https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains
+    auth: bearer
+    windows: [5h, weekly, monthly]
+    note: Coding Plan 剩余百分比接口；海外站将域名换为 api.minimax.io；普通按量 API 未核对余额接口。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + coding_plan.rs
+  notes: 国内/海外账号体系分开；Anthropic 兼容端点来自预设。
+
+- id: siliconflow
+  name: SiliconFlow
+  category: third_party
+  keywords: [硅基流动, sf]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.siliconflow.cn/v1
+    openai_responses: null
+    anthropic: null
+  quota:
+    kind: balance
+    method: GET
+    endpoint: https://api.siliconflow.cn/v1/user/info
+    auth: bearer
+    windows: [balance]
+    note: 返回账户余额/用量信息；海外站域名 api.siliconflow.com。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + balance.rs
+  notes: 仅 OpenAI Chat 兼容；Responses/Anthropic 需代理翻译。
+
+- id: openrouter
+  name: OpenRouter
+  category: third_party
+  keywords: [or, 路由, 聚合]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://openrouter.ai/api/v1
+    openai_responses: null
+    anthropic: https://openrouter.ai/api
+  quota:
+    kind: credits
+    method: GET
+    endpoint: https://openrouter.ai/api/v1/credits
+    auth: bearer
+    windows: [balance]
+    note: total_credits - total_usage = 剩余 credits；无 % 窗口，需配置预算才能百分比化。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + balance.rs
+  notes: 'Anthropic 端点来自 CC Switch Claude 预设（base_url=https://openrouter.ai/api）。'
+
+- id: stepfun
+  name: StepFun
+  category: model
+  keywords: [阶跃, 阶跃星辰, step]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.stepfun.com/v1
+    openai_responses: null
+    anthropic: https://api.stepfun.com/step_plan
+  quota:
+    kind: balance
+    method: GET
+    endpoint: https://api.stepfun.com/v1/accounts
+    auth: bearer
+    windows: [balance]
+    note: 返回账户 balance；Step Plan 套餐端点与普通 API 不同。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + balance.rs
+  notes: 海外站 api.stepfun.ai。
+
+- id: xiaomi-mimo
+  name: Xiaomi MiMo
+  category: model
+  keywords: [小米, mimo]
+  auth: bearer
+  wire: responses
+  endpoints:
+    openai_chat: https://api.xiaomimimo.com/v1
+    openai_responses: https://api.xiaomimimo.com/v1
+    anthropic: https://api.xiaomimimo.com/anthropic
+  quota:
+    kind: token_plan_and_balance
+    method: GET
+    endpoint: https://api.xiaomimimo.com/v1/platform/balance
+    auth: bearer
+    windows: [balance, monthly]
+    note: 'Token Plan 查询 https://token-plan-cn.xiaomimimo.com/v1/platform/token_plan；普通余额 /v1/platform/balance。'
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + balance.rs / coding_plan.rs
+  notes: Token Plan 使用独立域名 token-plan-cn.xiaomimimo.com。
+
+- id: volcengine
+  name: 火山方舟 (Volcengine)
+  category: cloud
+  keywords: [火山, 火山引擎, 方舟, ark, doubao]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://ark.cn-beijing.volces.com/api/v3
+    openai_responses: null
+    anthropic: https://ark.cn-beijing.volces.com/api/coding
+  quota:
+    kind: coding_plan_volc_openapi
+    method: signed_openapi
+    endpoint: volcengine OpenAPI GetCodingPlanUsage / GetAFPUsage
+    auth: ak_sk_hmac
+    windows: [5h, daily, weekly, monthly]
+    note: 需要火山 AK/SK 做 HMAC 签名，不是简单 REST；Agent/Coding Plan 各有 endpoint 与 Action。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + coding_plan.rs
+  notes: '普通 API 为 /api/v3；Agent Plan /api/plan[/v3]，Coding Plan /api/coding[/v3]。'
+
+- id: ollama-cloud
+  name: Ollama Cloud
+  category: cloud
+  keywords: [ollama, 本地, local]
+  auth: bearer
+  wire: responses
+  endpoints:
+    openai_chat: https://ollama.com/v1
+    openai_responses: https://ollama.com/v1
+    anthropic: null
+  quota:
+    kind: balance
+    method: GET
+    endpoint: https://ollama.com/api/balance
+    auth: bearer
+    windows: [balance]
+    note: '返回 included.allowance_usd / balance_usd 与周期；本地 Ollama 为 http://127.0.0.1:11434/v1。'
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设 + coding_plan.rs
+  notes: 云端支持 /v1 与 /v1/responses。
+
+- id: ppio
+  name: PPIO
+  category: third_party
+  keywords: [派欧云, 派欧]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.ppio.com/openai/v1
+    openai_responses: null
+    anthropic: https://api.ppio.com/anthropic
+  quota:
+    kind: none_found
+    method: null
+    endpoint: null
+    auth: null
+    windows: []
+    note: 未在 CC Switch 的 balance/coding_plan 服务找到官方余额接口；需用本地统计或自定义 usage_url。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设
+  notes: OpenAI Chat 与 Anthropic 双端点。
+
+- id: qwen
+  name: 千问 / 阿里云百炼
+  category: model
+  keywords: [千问, 通义, 阿里云, 百炼, dashscope]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://dashscope.aliyuncs.com/compatible-mode/v1
+    openai_responses: null
+    anthropic: https://coding.dashscope.aliyuncs.com/apps/anthropic
+  quota:
+    kind: none_found
+    method: null
+    endpoint: null
+    auth: null
+    windows: []
+    note: CC Switch 未配置余额/coding_plan REST 查询；Token Plan 使用独立 maas 域名。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch 预设
+  notes: 千问AI平台/QwenCloud 还有 maas.qianwenaiapi.com / dashscope-intl 域名。
+
+- id: novita
+  name: Novita AI
+  category: third_party
+  keywords: [novita ai]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: https://api.novita.ai/v3/openai
+    openai_responses: null
+    anthropic: null
+  quota:
+    kind: balance
+    method: GET
+    endpoint: https://api.novita.ai/v3/user/balance
+    auth: bearer
+    windows: [balance]
+    note: 返回账户余额。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch balance.rs
+  notes: 端点路径按公开 OpenAI 兼容地址记录，未经实测。
+
+- id: anthropic
+  name: Anthropic Claude
+  category: model
+  keywords: [claude, 克劳德]
+  auth: x-api-key
+  wire: responses
+  endpoints:
+    openai_chat: https://api.anthropic.com/v1
+    openai_responses: null
+    anthropic: https://api.anthropic.com
+  quota:
+    kind: org_usage_api
+    method: GET
+    endpoint: https://api.anthropic.com/v1/organizations/usage_report/messages
+    auth: admin_key
+    windows: [monthly]
+    note: 普通 Claude API Key 无余额接口；管理/组织 Key 可用 Usage & Cost Admin API；Claude 订阅额度不在池账户范围。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: 官方文档
+  notes: Anthropic 原生 Messages；OpenAI SDK 兼容入口由官方提供，Responses 由 Tierbend 翻译层支持。
+
+- id: command-code
+  name: Command Code
+  category: third_party
+  keywords: [commandcode, command]
+  auth: bearer
+  wire: responses
+  endpoints:
+    openai_chat: https://api.commandcode.ai/provider/v1
+    openai_responses: https://api.commandcode.ai/provider/v1
+    anthropic: null
+  quota:
+    kind: coding_plan
+    method: GET
+    endpoint: https://api.commandcode.ai/alpha/whoami + /alpha/billing/credits + /alpha/billing/subscriptions
+    auth: bearer
+    windows: [5h, weekly, monthly, balance]
+    note: 私有 alpha 路由，官方 CLI 使用，未公开文档化；不稳定。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch coding_plan.rs
+  notes: 端点/额度形状可能变化，仅作参考。
+
+- id: 88api
+  name: 88API
+  category: third_party
+  keywords: [88, 中转]
+  auth: bearer
+  wire: chat
+  endpoints:
+    openai_chat: null
+    openai_responses: null
+    anthropic: null
+  quota:
+    kind: balance
+    method: GET
+    endpoint: "{origin}/api/usage/token/"
+    auth: bearer
+    windows: [balance]
+    note: 88api.ai / 88api.net 及其子域名；用推理 Key 查询本站钱包，需 https。
+  models: []
+  verified: false
+  verified_at: 2026-12-17
+  source: CC Switch balance.rs
+  notes: 中转站，端点因域名而异，未核对推理 Base URL。

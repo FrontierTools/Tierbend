@@ -1,0 +1,18 @@
+id: antigravity
+name: Antigravity
+protocol: openai
+logo: antigravity.svg
+base: root
+config_fields: [context_window]
+experimental: true
+summary: 实验性：写入 ~/.gemini/config/config.json 的 OpenAI 兼容 gateway 配置与模型表（默认上下文 1M、输出 1M，上下文可在 Agent 页修改），需重启 Antigravity。
+targets:
+  - path: "{home}/.gemini/config/config.json"
+    format: json
+    set:
+      gateway.enabled: true
+      gateway.url: "{root_url}"
+      gateway.apiKey: "{api_key}"
+      gateway.wireProtocol: openai
+    inject:
+      - agy_models

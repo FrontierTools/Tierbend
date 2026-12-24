@@ -1,0 +1,104 @@
+# Tierbend 首次启动生成的默认配置
+# 桌面安装版把本文件放在 %APPDATA%\Tierbend\config.yaml，数据库与密钥也在同目录。
+# 唯一对外接口：http://127.0.0.1:15723/v1 （Responses / Anthropic Messages / Chat Completions）
+# 面板中添加供应商与 AI Key 后会自动保存回本文件。
+
+server:
+  host: 127.0.0.1
+  port: 15723
+  client_keys:
+    - sk-local-pool-please-change
+  dashboard_token: ""
+  db_path: tierbend.db
+  max_inflight: 512
+  max_body_mb: 16
+  max_inflight_mb: 256
+  idle_timeout_seconds: 75
+  default_model: example-model
+  language: auto
+
+network:
+  proxy:
+    mode: auto
+    url: null
+    candidates: []
+    ports: [7890, 7897, 10809, 10808, 2080, 7891]
+    probe_ttl_seconds: 300
+    probe_timeout_seconds: 2.5
+
+pool:
+  strategy: tiered
+  max_attempts: 3
+  queue_timeout_seconds: 30
+  sticky_wait_seconds: 8
+  cooldown_seconds: 300
+  quota_cooldown_seconds: 1800
+  retry_after_cap: 3600
+  respect_retry_after: true
+  retry_status: [429, 500, 502, 503, 504]
+  disable_status: [401]
+  stream_idle_timeout_seconds: 180
+  quota:
+    hard_floor: 0.02
+    free_first: true
+    below_floor: reject
+    sync: pace
+
+affinity:
+  by:
+    - x-pool-agent
+    - body:metadata.agent
+    - body:prompt_cache_key
+  map: {}
+  ttl_seconds: 21600
+  compact:
+    enabled: true
+    headers: [x-pool-compact]
+    body_paths: [metadata.compact, compact]
+    prompts:
+      - "detailed but concise summary of our conversation"
+      - "summarize the conversation above"
+      - "continuation summary"
+    respect_map: true
+    pending_ttl_seconds: 600
+
+quota_live:
+  base_ttl_seconds: 300
+  urgent_ttl_seconds: 60
+  min_probe_interval_seconds: 30
+  failure_backoff_seconds: 30
+  failure_backoff_max_seconds: 600
+  probe_timeout_seconds: 6.0
+  probes_per_minute: 30
+  urgent_reset_seconds: 900
+
+pricing:
+  unit: 额度点
+  currency: USD
+  currency_symbol: "$"
+  default:
+    input_per_million: 1.0
+    output_per_million: 3.0
+    cache_read_per_million: 0.1
+    cache_create_per_million: 1.25
+  models:
+    example-model:
+      input_per_million: 1.0
+      output_per_million: 3.0
+      cache_read_per_million: 0.1
+      cache_create_per_million: 1.25
+
+providers:
+  - name: example
+    wire: responses
+    base_url: https://api.example.com/v1
+    auth: bearer
+    proxy: auto
+    accounts:
+      - name: example-1
+        api_key_env: EXAMPLE_API_KEY
+        max_concurrency: 3
+
+routes:
+  example-model:
+    - { provider: example, upstream_model: example-model, priority: 1 }

@@ -1,0 +1,9 @@
+id: mcode
+name: MiniMax Code
+protocol: openai
+logo: provider-minimax.svg
+summary: 在 ~/.minimax/config.yaml 的 custom_provider.tierbend 写入 OpenAI 兼容供应商与聚合模型表；在 MiniMax Code 内选择 tierbend/<模型>。
+targets:
+  - path: "{home}/.minimax/config.yaml"
+    format: yaml
+    inject: [mcode_provider]

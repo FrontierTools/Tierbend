@@ -1,0 +1,9 @@
+id: kimi
+name: Kimi Code
+protocol: openai
+logo: provider-kimi.svg
+summary: 在 ~/.kimi-code/config.toml 写入 [providers.tierbend] 与 [models.<alias>] 聚合模型表；在 Kimi Code 内选择模型。
+targets:
+  - path: "{home}/.kimi-code/config.toml"
+    format: toml
+    inject: [kimi_provider]

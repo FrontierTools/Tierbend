@@ -1,0 +1,34 @@
+id: claude-desktop
+name: Claude Desktop
+protocol: anthropic
+logo: claude-desktop.svg
+base: root
+experimental: true
+config_fields: [haiku_model, sonnet_model, opus_model, fable_model]
+summary: 写入 Claude-3p gateway profile 与 deploymentMode=3p，需完全重启 Desktop；默认仅映射 Haiku 槽位，其他槽位可保持官方原生模型（不映射）。
+targets:
+  - path: "{localappdata}/Claude-3p/configLibrary/00000000-0000-4000-8000-000000157223.json"
+    format: json
+    set:
+      inferenceProvider: gateway
+      inferenceGatewayBaseUrl: "{root_url}"
+      inferenceGatewayApiKey: "{api_key}"
+      inferenceGatewayAuthScheme: bearer
+      disableDeploymentModeChooser: true
+      coworkEgressAllowedHosts: ["*"]
+    inject:
+      - claude_desktop_models
+  - path: "{localappdata}/Claude-3p/configLibrary/_meta.json"
+    format: json
+    set:
+      appliedId: 00000000-0000-4000-8000-000000157223
+    inject:
+      - claude_desktop_meta
+  - path: "{localappdata}/Claude-3p/claude_desktop_config.json"
+    format: json
+    set:
+      deploymentMode: "3p"
+  - path: "{localappdata}/Claude/claude_desktop_config.json"
+    format: json
+    set:
+      deploymentMode: "3p"

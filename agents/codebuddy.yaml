@@ -1,0 +1,9 @@
+id: codebuddy
+name: CodeBuddy CLI
+protocol: openai
+logo: provider-openai.svg
+summary: 在 ~/.codebuddy/models.json 写入当前聚合模型条目（OpenAI Chat Completions 完整地址）；在 CodeBuddy /model 选择 custom-local:<模型>。
+targets:
+  - path: "{home}/.codebuddy/models.json"
+    format: json
+    inject: [codebuddy_provider]
