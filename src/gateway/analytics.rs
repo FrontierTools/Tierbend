@@ -172,7 +172,7 @@ pub fn usage_payload(
         .filter(|r| {
             r.get("key")
                 .and_then(|k| k.as_str())
-                .map(|k| active_providers.contains(k) || k == crate::server::OFFICIAL_PROVIDER)
+                .map(|k| active_providers.contains(k) || crate::server::is_official_provider(k))
                 .unwrap_or(false)
         })
         .collect();
@@ -391,12 +391,19 @@ pub fn usage_payload(
         .filter(|p| active_providers.contains(&p.name))
         .map(|p| p.name.clone())
         .collect();
-    if breakdown_providers
-        .iter()
-        .any(|r| r.get("key").and_then(|k| k.as_str()) == Some(crate::server::OFFICIAL_PROVIDER))
-        && !providers.iter().any(|p| p == crate::server::OFFICIAL_PROVIDER)
-    {
-        providers.push(crate::server::OFFICIAL_PROVIDER.to_string());
+    for official in breakdown_providers.iter().filter_map(|r| {
+        r.get("key")
+            .and_then(|k| k.as_str())
+            .filter(|k| crate::server::is_official_provider(k))
+    }) {
+        if !providers.iter().any(|p| p == official) {
+            providers.push(official.to_string());
+        }
+    }
+    for fallback in [crate::server::OFFICIAL_PROVIDER, crate::server::CLAUDE_OFFICIAL_PROVIDER] {
+        if !providers.iter().any(|p| p == fallback) {
+            providers.push(fallback.to_string());
+        }
     }
     // 模型筛选：选中应用或供应商时直接取最近一周日志里的模型路由（含官方模型）；
     // 日志暂无样本时回退到按供应商过滤的配置路由；未限定范围时配置路由 + 最近日志合并。

@@ -212,6 +212,13 @@ pub struct AgentConfigEdit {
     pub config_path: Option<String>,
 }
 
+struct ClaudePoolModel {
+    id: String,
+    label: String,
+    description: String,
+    behaves_as: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct CodexOfficialAuth {
     pub access_token: String,
@@ -411,6 +418,97 @@ impl AgentRuntime {
             let _ = fs::set_permissions(&self.state_path, fs::Permissions::from_mode(0o600));
         }
         Ok(())
+    }
+
+    /// Claude 官方登录凭据（只读 `~/.claude/.credentials.json` 的 accessToken）。
+    /// 仅按请求临时只读转发，不保存、不刷新、不打印、不落盘；缺失或已过期返回 None。
+    pub fn claude_official_access_token(&self) -> Option<String> {
+        let path = self.home.join(".claude").join(".credentials.json");
+        let text = fs::read_to_string(&path).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        let oauth = v
+            .get("claudeAiOauth")
+            .or_else(|| v.get("claude.ai_oauth"))?;
+        let token = oauth
+            .get("accessToken")
+            .and_then(|t| t.as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())?
+            .to_string();
+        if let Some(exp) = oauth.get("expiresAt").and_then(|e| e.as_i64()) {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            if exp <= now_ms {
+                return None;
+            }
+        }
+        Some(token)
+    }
+
+    /// Claude Desktop 官方模型列表：优先读本机 catalog.json 的 model_selector_config，
+    /// 读不到时回落到内置 6 个官方模型 id；去重并只保留 `claude-(sonnet|opus|haiku|fable)-` 前缀。
+    pub fn claude_desktop_official_models(&self) -> Vec<String> {
+        let builtin: Vec<String> = [
+            "claude-opus-5-6",
+            "claude-opus-5-5",
+            "claude-sonnet-5-6",
+            "claude-sonnet-5-5",
+            "claude-fable-5-2",
+            "claude-haiku-5-5",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let catalog = self
+            .local_appdata
+            .join("Claude-3p")
+            .join("model-catalog")
+            .join("catalog.json");
+        let mut out: Vec<String> = Vec::new();
+        if let Ok(text) = fs::read_to_string(&catalog) {
+            if let Ok(v) = serde_json::from_str::<Value>(&text) {
+                if let Some(configs) = v
+                    .pointer("/surfaces/ccd/model_selector_config")
+                    .and_then(Value::as_array)
+                {
+                    for cfg in configs {
+                        let Some(models) = cfg.get("models").and_then(Value::as_array) else {
+                            continue;
+                        };
+                        for m in models {
+                            if m.get("section").and_then(Value::as_str) != Some("main") {
+                                continue;
+                            }
+                            let offered = m
+                                .get("offered_on")
+                                .and_then(Value::as_array)
+                                .is_some_and(|arr| arr.iter().any(|o| o.as_str() == Some("gateway")));
+                            if !offered {
+                                continue;
+                            }
+                            let Some(id) = m.get("id").and_then(Value::as_str) else {
+                                continue;
+                            };
+                            let id = id.trim();
+                            if id.starts_with("claude-")
+                                && !out.iter().any(|x| x == id)
+                                && is_claude_official_selector_id(id)
+                            {
+                                out.push(id.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if out.is_empty() {
+            builtin
+        } else {
+            out
+        }
     }
 
     /// Codex 官方登录凭据（只读 `~/.codex/auth.json`）。用于识别 Codex 经本机网关的官方模型请求。
@@ -854,90 +952,65 @@ impl AgentRuntime {
             .or_else(|| default_name.clone())
             .or_else(|| actual_default.clone())
             .ok_or_else(|| "所选聚合没有默认模型，无法注入".to_string())?;
-        // Claude 官方原生模型槽位映射：
-        // - 默认仅 Haiku（快速模型）映射到聚合默认模型，其余槽位保持官方原生模型（不映射）；
-        // - 显式 `__default__` 跟随默认模型，显式 `__official__` 不映射（不发布/不写环境变量）。
-        let (haiku_model, sonnet_model, opus_model, fable_model, claude_slots) =
-            resolve_claude_slot_models(cfg, scope, &route_models, saved_entry, &default_model);
-        let official_overrides = claude_official_model_overrides(cfg);
-        let official_candidates = claude_official_model_candidates(cfg, scope);
-        let claude_official_code: [(String, String); 4] = [
-            ("haiku".to_string(), resolve_claude_official_model("haiku", &official_overrides, &official_candidates, false)),
-            ("sonnet".to_string(), resolve_claude_official_model("sonnet", &official_overrides, &official_candidates, false)),
-            ("opus".to_string(), resolve_claude_official_model("opus", &official_overrides, &official_candidates, false)),
-            ("fable".to_string(), resolve_claude_official_model("fable", &official_overrides, &official_candidates, false)),
-        ];
+        // Claude Code / Claude Desktop 的 Tierbend 模式：
+        // - 官方模型保持可见并直达 Anthropic（不再发布槽位映射名）；
+        // - 聚合池模型用独立命名追加：Claude Code 为 `tb-claude-<slug>[1m]`，
+        //   Desktop 为 `claude-fable-tb-<6位>`；
+        // - Claude Code 子 Agent 默认模型指向聚合池默认模型；Desktop 子 Agent 跟随主模型。
+        let claude_subagent_model = claude_code_agg_model_id(&default_model);
+        let mut claude_pool_models: Vec<ClaudePoolModel> = Vec::new();
+        let mut claude_desktop_models: Vec<(String, Option<String>)> = Vec::new();
+        for id in self.claude_desktop_official_models() {
+            claude_desktop_models.push((id, None));
+        }
+        let ordered_pool: Vec<&String> = ordered_models_with(&route_models, &default_model);
+        for m in ordered_pool {
+            let actual = cfg.resolve_model_name(m, scope);
+            let Some(route) = cfg.route_for_aggregation(&actual, scope) else {
+                continue;
+            };
+            let Some(first_target) = route.targets.first() else {
+                continue;
+            };
+            let provider = first_target.provider.clone();
+            let upstream = first_target.upstream_model.clone();
+            claude_pool_models.push(ClaudePoolModel {
+                id: claude_code_agg_model_id(m),
+                label: format!("{m}（{provider}）"),
+                description: format!("{provider} · {upstream} · 1M"),
+                behaves_as: "claude-sonnet-5-5".to_string(),
+            });
+            let desktop_id = claude_desktop_agg_id(&actual);
+            if claude_desktop_models.iter().any(|(n, _)| n == &desktop_id) {
+                return Err(format!(
+                    "Claude Desktop 聚合模型 id 冲突: {desktop_id}（模型 {actual}）"
+                ));
+            }
+            claude_desktop_models.push((desktop_id, Some(format!("{provider} / {m}"))));
+        }
+        if claude_desktop_models.len() > 200 {
+            return Err(format!(
+                "Claude Desktop 模型列表超过 200 项（当前 {} 项）",
+                claude_desktop_models.len()
+            ));
+        }
+        let claude_slots: Vec<(String, String)> = Vec::new();
         let claude_desktop_official_ids: [(String, String); 4] = [
-            ("haiku".to_string(), resolve_claude_official_model("haiku", &official_overrides, &official_candidates, true)),
-            ("sonnet".to_string(), resolve_claude_official_model("sonnet", &official_overrides, &official_candidates, true)),
-            ("opus".to_string(), resolve_claude_official_model("opus", &official_overrides, &official_candidates, true)),
-            ("fable".to_string(), resolve_claude_official_model("fable", &official_overrides, &official_candidates, true)),
+            ("haiku".to_string(), String::new()),
+            ("sonnet".to_string(), String::new()),
+            ("opus".to_string(), String::new()),
+            ("fable".to_string(), String::new()),
         ];
-        let claude_code_haiku = if haiku_model.is_empty() {
-            String::new()
-        } else {
-            claude_code_model_alias_for("haiku", &claude_official_code[0].1)
-        };
-        let claude_code_sonnet = if sonnet_model.is_empty() {
-            String::new()
-        } else {
-            claude_code_model_alias_for("sonnet", &claude_official_code[1].1)
-        };
-        let claude_code_opus = if opus_model.is_empty() {
-            String::new()
-        } else {
-            claude_code_model_alias_for("opus", &claude_official_code[2].1)
-        };
-        let claude_code_fable = if fable_model.is_empty() {
-            String::new()
-        } else {
-            claude_code_model_alias_for("fable", &claude_official_code[3].1)
-        };
-        // 主模型也发标准别名：优先选映射到默认模型的那个槽位；若默认模型没落在任何槽位，
-        // 选一个未映射（官方原生）槽位让网关按聚合默认模型回落；四个槽位全部显式指向别的
-        // 模型时才退回原池内别名（至少功能可用）。
-        let claude_code_model = if haiku_model == default_model {
-            claude_code_haiku.clone()
-        } else if sonnet_model == default_model {
-            claude_code_sonnet.clone()
-        } else if opus_model == default_model {
-            claude_code_opus.clone()
-        } else if fable_model == default_model {
-            claude_code_fable.clone()
-        } else if haiku_model.is_empty() {
-            claude_code_model_alias_for("haiku", &claude_official_code[0].1)
-        } else if sonnet_model.is_empty() {
-            claude_code_model_alias_for("sonnet", &claude_official_code[1].1)
-        } else if opus_model.is_empty() {
-            claude_code_model_alias_for("opus", &claude_official_code[2].1)
-        } else if fable_model.is_empty() {
-            claude_code_model_alias_for("fable", &claude_official_code[3].1)
-        } else {
-            default_model.clone()
-        };
-        // Claude Code 子 Agent 默认模型：优先使用映射到当前聚合默认模型的槽位别名，
-        // 否则取第一个已映射的聚合槽位。写入 CLAUDE_CODE_SUBAGENT_MODEL，并同时打开
-        // CLAUDE_CODE_SUBAGENT_MODEL_FORCE（Claude Code 2.1.257+），让内置 Explore / Plan
-        // 等子 Agent 也走聚合模型；全部槽位都设为官方原生模型时两者都不写入。
-        let claude_code_subagent = if haiku_model == default_model && !haiku_model.is_empty() {
-            claude_code_haiku.clone()
-        } else if sonnet_model == default_model && !sonnet_model.is_empty() {
-            claude_code_sonnet.clone()
-        } else if opus_model == default_model && !opus_model.is_empty() {
-            claude_code_opus.clone()
-        } else if fable_model == default_model && !fable_model.is_empty() {
-            claude_code_fable.clone()
-        } else if !haiku_model.is_empty() {
-            claude_code_haiku.clone()
-        } else if !sonnet_model.is_empty() {
-            claude_code_sonnet.clone()
-        } else if !opus_model.is_empty() {
-            claude_code_opus.clone()
-        } else if !fable_model.is_empty() {
-            claude_code_fable.clone()
-        } else {
-            String::new()
-        };
+        let haiku_model = String::new();
+        let sonnet_model = String::new();
+        let opus_model = String::new();
+        let fable_model = String::new();
+        let claude_code_model = claude_subagent_model.clone();
+        let claude_code_haiku = String::new();
+        let claude_code_sonnet = String::new();
+        let claude_code_opus = String::new();
+        let claude_code_fable = String::new();
+        let claude_code_subagent = claude_subagent_model.clone();
         let claude_code_subagent_force = if claude_code_subagent.is_empty() { "" } else { "1" };
         // 上下文上限默认 1M，Codex / Antigravity 可在 Agent 页面单独配置；输出固定支持 1M
         let context_window = saved_entry
@@ -1061,6 +1134,9 @@ impl AgentRuntime {
             claude_code_subagent_force,
             claude_slots: &claude_slots,
             claude_desktop_official_ids: &claude_desktop_official_ids,
+            claude_subagent_model: &claude_subagent_model,
+            claude_pool_models: &claude_pool_models,
+            claude_desktop_models: &claude_desktop_models,
             route_models: &route_models,
             reasoning_levels_by_model: &reasoning_levels_by_model,
             reasoning_default_by_model: &reasoning_default_by_model,
@@ -1526,6 +1602,10 @@ struct Templates<'a> {
     claude_code_subagent_force: &'a str,
     claude_slots: &'a [(String, String)],
     claude_desktop_official_ids: &'a [(String, String)],
+    claude_subagent_model: &'a str,
+    claude_pool_models: &'a [ClaudePoolModel],
+    /// Claude Desktop `inferenceModels` 条目：(name, labelOverride)
+    claude_desktop_models: &'a [(String, Option<String>)],
     route_models: &'a [String],
     /// 每个对外模型名对应的上游原生思考强度档位（路由目标供应商声明的并集）
     reasoning_levels_by_model: &'a [(String, Vec<String>)],
@@ -1555,6 +1635,7 @@ fn render(value: &str, t: &Templates<'_>) -> String {
         .replace("{claude_code_fable}", t.claude_code_fable)
         .replace("{claude_code_subagent}", t.claude_code_subagent)
         .replace("{claude_code_subagent_force}", t.claude_code_subagent_force)
+        .replace("{claude_subagent_model}", t.claude_subagent_model)
         .replace("{catalog_path}", t.catalog_path)
         .replace("{context_window}", &t.context_window.to_string())
         .replace("{max_output_tokens}", &t.max_output_tokens.to_string());
@@ -1764,6 +1845,95 @@ pub fn claude_code_model_alias_for(family: &str, official_model: &str) -> String
     format!("{id}[1m]")
 }
 
+/// Claude Code 聚合模型 slug：对外别名小写、非 `[a-z0-9._-]` 替换为 `-`、去首尾 `-`。
+pub fn claude_agg_slug(alias: &str) -> String {
+    let mut out = String::new();
+    for ch in alias.trim().to_ascii_lowercase().chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-') {
+            out.push(ch);
+        } else {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// Claude Code 可选的聚合池模型 id：`tb-claude-<slug>[1m]`。
+pub fn claude_code_agg_model_id(alias: &str) -> String {
+    format!("tb-claude-{}[1m]", claude_agg_slug(alias))
+}
+
+/// Claude Desktop 可选的聚合池模型 id：`claude-fable-tb-<FNV-1a-64(真实别名) % 1_000_000 补零 6 位>`。
+pub fn claude_desktop_agg_id(route_alias: &str) -> String {
+    let hash = hash_content(route_alias.trim());
+    format!("claude-fable-tb-{:06}", hash % 1_000_000)
+}
+
+/// 判断原始模型名是否形如 Tierbend 聚合模型 id（Claude Code 或 Desktop）。
+pub fn is_claude_agg_model_id(raw: &str) -> bool {
+    let no_suffix = strip_one_m_for_route(raw);
+    if no_suffix.starts_with("tb-claude-") {
+        return true;
+    }
+    let Some(rest) = no_suffix.strip_prefix("claude-") else {
+        return false;
+    };
+    let Some(rest) = rest
+        .strip_prefix("sonnet-tb-")
+        .or_else(|| rest.strip_prefix("opus-tb-"))
+        .or_else(|| rest.strip_prefix("haiku-tb-"))
+        .or_else(|| rest.strip_prefix("fable-tb-"))
+    else {
+        return false;
+    };
+    rest.len() == 6 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Desktop catalog 官方模型 id 的形状：`claude-(sonnet|opus|haiku|fable)-` 前缀且非聚合 id。
+fn is_claude_official_selector_id(id: &str) -> bool {
+    if is_claude_agg_model_id(id) {
+        return false;
+    }
+    let lower = id.to_ascii_lowercase();
+    ["sonnet", "opus", "haiku", "fable"]
+        .iter()
+        .any(|f| lower.starts_with(&format!("claude-{f}-")))
+}
+
+/// 将聚合模型 id 解码为当前聚合里的池内模型别名。
+/// Claude Code 用 `tb-claude-<slug>` 匹配对外别名；Desktop 用 `claude-fable-tb-<6位>` 匹配真实路由别名。
+pub fn resolve_claude_agg_model(cfg: &Config, scope: Option<&str>, raw: &str) -> Option<String> {
+    let no_suffix = strip_one_m_for_route(raw);
+    let id = no_suffix.strip_prefix("anthropic/").unwrap_or(no_suffix);
+    if let Some(slug) = id.strip_prefix("tb-claude-") {
+        if slug.is_empty() {
+            return None;
+        }
+        for alias in cfg.aggregation_models_external(scope) {
+            if claude_agg_slug(&alias) != slug {
+                continue;
+            }
+            let resolved = cfg.resolve_model_name(&alias, scope);
+            if cfg.route_for_aggregation(&resolved, scope).is_some() {
+                return Some(resolved);
+            }
+        }
+        return None;
+    }
+    if !is_claude_agg_model_id(id) {
+        return None;
+    }
+    for actual in cfg.aggregation_models(scope) {
+        if claude_desktop_agg_id(&actual) == id {
+            let resolved = cfg.resolve_model_name(&actual, scope);
+            if cfg.route_for_aggregation(&resolved, scope).is_some() {
+                return Some(resolved);
+            }
+        }
+    }
+    None
+}
+
 /// 将槽位配置里的模型名归一化为当前聚合的池内路由别名。
 fn normalize_agent_model_choice(
     cfg: &Config,
@@ -1839,8 +2009,12 @@ fn resolve_claude_slot_models(
 }
 
 fn ordered_models<'a>(t: &'a Templates<'_>) -> Vec<&'a String> {
-    let mut out: Vec<&String> = t.route_models.iter().collect();
-    if let Some(pos) = out.iter().position(|m| m.as_str() == t.default_model) {
+    ordered_models_with(t.route_models, t.default_model)
+}
+
+fn ordered_models_with<'a>(route_models: &'a [String], default_model: &str) -> Vec<&'a String> {
+    let mut out: Vec<&String> = route_models.iter().collect();
+    if let Some(pos) = out.iter().position(|m| m.as_str() == default_model) {
         let item = out.remove(pos);
         out.insert(0, item);
     }
@@ -1975,6 +2149,49 @@ fn apply_json_injections(doc: &mut Value, target: &InjectTarget, t: &Templates<'
                         "labelOverride": alias,
                     }));
                 }
+                set_json_path(doc, "inferenceModels", Value::Array(entries))?;
+            }
+            "claude_code_codex_picker" => {
+                // 内置官方模型行保持可见（replaceBuiltInOptions=false）；聚合池模型以
+                // `tb-claude-<slug>[1m]` 作为额外 option 追加进 `/model`。
+                let options: Vec<Value> = t
+                    .claude_pool_models
+                    .iter()
+                    .map(|m| {
+                        json!({
+                            "model": m.id,
+                            "label": m.label,
+                            "description": m.description,
+                            "behavesAs": m.behaves_as,
+                        })
+                    })
+                    .collect();
+                set_json_path(
+                    doc,
+                    "modelPicker",
+                    json!({"replaceBuiltInOptions": false, "options": options}),
+                )?;
+            }
+            "claude_desktop_codex_models" => {
+                // 官方模型条目在前（第一项即主模型），聚合池条目随后；全部写成对象，
+                // 带 supports1m/prefer1m，池条目额外带 labelOverride。
+                let entries: Vec<Value> = t
+                    .claude_desktop_models
+                    .iter()
+                    .map(|(name, label)| match label {
+                        Some(label) => json!({
+                            "name": name,
+                            "labelOverride": label,
+                            "supports1m": true,
+                            "prefer1m": true,
+                        }),
+                        None => json!({
+                            "name": name,
+                            "supports1m": true,
+                            "prefer1m": true,
+                        }),
+                    })
+                    .collect();
                 set_json_path(doc, "inferenceModels", Value::Array(entries))?;
             }
             "claude_desktop_meta" => {
@@ -3204,6 +3421,9 @@ mod tests {
             claude_code_subagent_force: "1",
             claude_slots: &[],
             claude_desktop_official_ids: &[],
+            claude_subagent_model: "",
+            claude_pool_models: &[],
+            claude_desktop_models: &[],
             route_models: &[],
             reasoning_levels_by_model: &[],
             reasoning_default_by_model: &[],
@@ -3255,6 +3475,9 @@ mod tests {
             claude_code_subagent_force: "1",
             claude_slots: &[],
             claude_desktop_official_ids: &[],
+            claude_subagent_model: "",
+            claude_pool_models: &[],
+            claude_desktop_models: &[],
             route_models: &routes,
             reasoning_levels_by_model: &[],
             reasoning_default_by_model: &[],
@@ -3320,6 +3543,9 @@ mod tests {
             claude_code_subagent_force: "1",
             claude_slots: &[],
             claude_desktop_official_ids: &[],
+            claude_subagent_model: "",
+            claude_pool_models: &[],
+            claude_desktop_models: &[],
             route_models: &["deepseek-v4.1-flash".to_string(), "gpt-5.1".to_string()],
             reasoning_levels_by_model: &[],
             reasoning_default_by_model: &[],
@@ -3381,6 +3607,9 @@ mod tests {
             claude_code_subagent_force: "1",
             claude_slots: &[],
             claude_desktop_official_ids: &[],
+            claude_subagent_model: "",
+            claude_pool_models: &[],
+            claude_desktop_models: &[],
             route_models: &routes,
             reasoning_levels_by_model: &[],
             reasoning_default_by_model: &[],

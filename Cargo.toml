@@ -1,6 +1,6 @@
 [package]
 name = "tierbend"
-version = "0.3.42"
+version = "0.3.43"
 edition = "2021"
 description = "Tierbend: local multi-provider, multi-account API pool with quota-aware scheduling"
 license = "MIT"

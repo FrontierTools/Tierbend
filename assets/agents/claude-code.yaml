@@ -3,31 +3,31 @@ name: Claude Code
 protocol: anthropic
 logo: claude.svg
 base: root
-config_fields: [haiku_model, sonnet_model, opus_model, fable_model]
-summary: 写入 ~/.claude/settings.json 的 Anthropic 网关与模型映射；发布标准 Anthropic 角色模型名（带 1M 标记）供 Claude Code 识别 1M 上下文，网关按槽位映射回池内模型；写入 modelPicker 菜单只列已映射模型；默认仅把 Haiku / 快速模型槽位映射到聚合默认模型，其余槽位可映射或保持官方原生模型（不映射）；子 Agent 默认模型写入 CLAUDE_CODE_SUBAGENT_MODEL + CLAUDE_CODE_SUBAGENT_MODEL_FORCE，指向已映射的聚合模型。
+config_fields: []
+summary: 写入 ~/.claude/settings.json 的 Anthropic 网关地址与密钥；内置官方模型保持可见并直达 Anthropic；聚合池模型以 tb-claude-<别名>[1m] 追加进 /model；子 Agent 默认模型写入 CLAUDE_CODE_SUBAGENT_MODEL + CLAUDE_CODE_SUBAGENT_MODEL_FORCE，指向聚合池模型。
 targets:
   - path: "{home}/.claude/settings.json"
     format: json
-    inject: [claude_code_picker]
+    inject: [claude_code_codex_picker]
     set:
       env.ANTHROPIC_BASE_URL: "{root_url}"
       env.ANTHROPIC_AUTH_TOKEN: "{api_key}"
-      env.ANTHROPIC_MODEL: "{claude_code_model}"
-      env.ANTHROPIC_DEFAULT_HAIKU_MODEL: "{claude_code_haiku}"
-      env.ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME: "{haiku_model}"
-      env.ANTHROPIC_DEFAULT_SONNET_MODEL: "{claude_code_sonnet}"
-      env.ANTHROPIC_DEFAULT_SONNET_MODEL_NAME: "{sonnet_model}"
-      env.ANTHROPIC_DEFAULT_OPUS_MODEL: "{claude_code_opus}"
-      env.ANTHROPIC_DEFAULT_OPUS_MODEL_NAME: "{opus_model}"
-      env.ANTHROPIC_DEFAULT_FABLE_MODEL: "{claude_code_fable}"
-      env.ANTHROPIC_DEFAULT_FABLE_MODEL_NAME: "{fable_model}"
-      env.ANTHROPIC_SMALL_FAST_MODEL: "{claude_code_haiku}"
-      env.CLAUDE_CODE_SUBAGENT_MODEL: "{claude_code_subagent}"
-      env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "{claude_code_subagent_force}"
+      env.CLAUDE_CODE_SUBAGENT_MODEL: "{claude_subagent_model}"
+      env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1"
       env.CLAUDE_CODE_AUTO_MODE_SERVER: "0"
       hasCompletedOnboarding: true
     unset:
       - env.ANTHROPIC_API_KEY
+      - env.ANTHROPIC_MODEL
+      - env.ANTHROPIC_DEFAULT_HAIKU_MODEL
+      - env.ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME
+      - env.ANTHROPIC_DEFAULT_SONNET_MODEL
+      - env.ANTHROPIC_DEFAULT_SONNET_MODEL_NAME
+      - env.ANTHROPIC_DEFAULT_OPUS_MODEL
+      - env.ANTHROPIC_DEFAULT_OPUS_MODEL_NAME
+      - env.ANTHROPIC_DEFAULT_FABLE_MODEL
+      - env.ANTHROPIC_DEFAULT_FABLE_MODEL_NAME
+      - env.ANTHROPIC_SMALL_FAST_MODEL
       - env.ANTHROPIC_CUSTOM_HEADERS
       - env.CLAUDE_CODE_USE_BEDROCK
       - env.CLAUDE_CODE_USE_VERTEX
@@ -42,18 +42,6 @@ targets:
       - modelPicker
       - modelOverrides
       - apiKeyHelper
-    unset_when_empty:
-      - env.ANTHROPIC_DEFAULT_HAIKU_MODEL
-      - env.ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME
-      - env.ANTHROPIC_DEFAULT_SONNET_MODEL
-      - env.ANTHROPIC_DEFAULT_SONNET_MODEL_NAME
-      - env.ANTHROPIC_DEFAULT_OPUS_MODEL
-      - env.ANTHROPIC_DEFAULT_OPUS_MODEL_NAME
-      - env.ANTHROPIC_DEFAULT_FABLE_MODEL
-      - env.ANTHROPIC_DEFAULT_FABLE_MODEL_NAME
-      - env.ANTHROPIC_SMALL_FAST_MODEL
-      - env.CLAUDE_CODE_SUBAGENT_MODEL
-      - env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE
   - path: "{home}/.claude.json"
     format: json
     set:

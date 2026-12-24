@@ -62,6 +62,7 @@ The lead agent decides who does the work. Tierbend decides which account serves 
 - **Unified API:** OpenAI Responses, Chat Completions and Anthropic Messages, across multiple providers, models and accounts.
 - **Quota-aware scheduling:** Select accounts according to quota windows, usage progress, concurrency and availability, with rate limiting, cooldowns and failover. Make better use of the subscriptions already paid for.
 - **Agent integrations:** Eighteen configuration manifests, including Codex, Claude Code, OpenCode and ZCode. Preview configuration changes, back up and restore as needed. Claude Desktop and Antigravity integrations are experimental.
+- **Claude Code / Claude Desktop Tierbend mode (v0.3.43):** Built-in official Claude models stay visible and are forwarded transparently to Anthropic through the local loopback gateway; aggregation pool models are appended under independent ids (`tb-claude-<alias>[1m]` for Claude Code, `claude-fable-tb-<6 digits>` for Claude Desktop, labelled `provider / model`) and scheduled through the pool. Claude Code subagents default to the pool model (`CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`); Claude Desktop subagents follow the main model and cannot be bound separately. Tierbend never stores, refreshes or manages Anthropic credentials: official requests only read the local `~/.claude/.credentials.json` access token in memory for that single request (no disk write, no logging). Without it the gateway returns 401 and never falls back to the pool. Official forwarding is allowed only when the server listens on loopback (`127.0.0.1` / `localhost` / `::1`); otherwise it returns 403. Claude Desktop changes take effect only after a full restart.
 - **Usage visibility:** Inspect the actual model, provider, token volume, quota progress, retry history and estimated cost.
 
 ## How to use
@@ -159,6 +160,7 @@ The lead defines the problem, the executor delivers the work, and the acceptance
 ## Notes
 
 - Tierbend does not supply model credits or subscriptions. Use authorized provider accounts and plans.
+- Claude Code / Claude Desktop official passthrough uses the local Claude login token read-only per request; Tierbend does not save, refresh or manage that credential. Claude Desktop subagents follow the main model; fully restart Claude Desktop after enabling Tierbend mode.
 - Data directories: `%APPDATA%\Tierbend\` on Windows; `/data` in Docker. Protect credentials, configuration backups and request databases.
 - [Provider presets](assets/config/presets.yaml) · [Agent manifests](assets/agents/) · [Issues](https://github.com/FrontierTools/Tierbend/issues)
 - Collaboration prompt files: [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md) · [`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md)

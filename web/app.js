@@ -2802,7 +2802,9 @@ function agentSummaryChips(a, aggs) {
   const fields = Array.isArray(a.config_fields) ? a.config_fields : [];
   const chips = [
     `<span class="agent-chip"><b>聚合</b><span>${esc(aggName)}</span></span>`,
-    `<span class="agent-chip"><b>${a.id === "codex" ? "子智能体" : "模型"}</b><span class="mono">${esc(modelLabel)}</span></span>`,
+    a.id === "claude-desktop"
+      ? `<span class="agent-chip"><b>模型</b><span>官方 + 池</span></span>`
+      : `<span class="agent-chip"><b>${a.id === "codex" || a.id === "claude-code" ? "子智能体" : "模型"}</b><span class="mono">${esc(modelLabel)}</span></span>`,
   ];
   if (fields.includes("haiku_model")) {
     const slotText = (value, fallbackOfficial) => {
@@ -2906,13 +2908,15 @@ function agentConfigHtml(agent, aggs, selectedAgg = null) {
       <label class="field"><span>聚合</span><select id="agent-config-aggregation" aria-label="${esc(agent.name)} 使用的聚合">
         ${aggs.map((g) => `<option value="${esc(g.id)}" ${g.id === curAgg ? "selected" : ""}>${esc(g.name)}${g.builtin ? " · 默认" : ""}</option>`).join("")}
       </select><span class="field-hint">只向该客户端发布所选聚合内的模型。</span></label>
-      <label class="field"><span>${agent.id === "codex" ? "子智能体模型" : "模型"}</span><select id="agent-config-model" aria-label="${esc(agent.name)} 使用的池内模型">
+      ${agent.id !== "claude-desktop" ? `<label class="field"><span>${agent.id === "codex" || agent.id === "claude-code" ? "子智能体模型" : "模型"}</span><select id="agent-config-model" aria-label="${esc(agent.name)} 使用的池内模型">
         ${modelOpts}
-      </select><span class="field-hint">${agent.id === "codex" ? "留空跟随聚合默认模型；主模型保持 ChatGPT 官方登录，官方请求经本机网关直接转发。" : "留空跟随聚合默认模型。"}</span></label>
+      </select><span class="field-hint">${agent.id === "codex" ? "留空跟随聚合默认模型；主模型保持 ChatGPT 官方登录，官方请求经本机网关直接转发。" : agent.id === "claude-code" ? "留空跟随聚合默认模型；官方模型保持可见并直达官方，子 Agent 使用这里的池内模型。" : "留空跟随聚合默认模型。"}</span></label>` : ""}
       ${claudeMapHtml}
       ${fields.includes("context_window") ? `<label class="field"><span>上下文上限（tokens）</span><input id="agent-config-context" type="number" min="1024" max="10000000" step="1" inputmode="numeric" value="${esc(contextVal)}"><span class="field-hint">${agent.id === "codex" ? "默认 1,000,000；可手动指定，写入池内模型目录条目。" : "默认 1,000,000；可手动指定，输出上限固定 1M 无需配置。"}</span></label>` : ""}
     </div>
     ${agent.id === "codex" ? `<div class="notice subtle">Codex 整体经本机网关代理：主模型保留 ChatGPT 官方登录，官方模型请求直接转发到 ChatGPT 后端（不进入池子调度/统计）；池内模型进入池子调度，子智能体默认使用这里选择的池内模型。</div>` : ""}
+    ${agent.id === "claude-code" ? `<div class="notice subtle">Claude Code 经本机网关代理：内置官方模型保持可见并直达 Anthropic（仅在本机回环监听下，临时只读本机 Claude 登录凭据，不保存、不刷新）；聚合池模型以 tb-claude-&lt;别名&gt;[1m] 追加进 /model 并走池子调度；子 Agent 默认使用这里选择的池内模型。</div>` : ""}
+    ${agent.id === "claude-desktop" ? `<div class="notice subtle">Claude Desktop 经本机网关代理（需完全重启生效）：模型列表保留官方模型并追加聚合池模型 claude-fable-tb-*，官方模型直达 Anthropic，池模型走聚合调度；子 Agent 跟随主模型，不支持单独绑定。</div>` : ""}
     ${agent.id === "antigravity" ? `<div class="notice subtle">上下文上限写入 Antigravity 模型表；输出上限固定 1,000,000 tokens。</div>` : ""}`;
 }
 
@@ -3102,8 +3106,12 @@ function openAgentDialog(id, action, preview, model = "", aggregation = "all") {
   const modelLabel = preview?.model_selection ? `指定模型 <code>${esc(preview.model_selection)}</code>` : "跟随聚合默认模型";
   const codexNote = agent?.id === "codex"
     ? "Codex 主模型保持 ChatGPT 官方登录，官方模型请求经本机网关直接转发（不进入池子调度/统计）；池内模型进入池子调度；"
+    : agent?.id === "claude-code"
+    ? "Claude Code 内置官方模型保持可见并直达 Anthropic（仅本机回环监听、临时只读本机 Claude 登录凭据）；聚合池模型以 tb-claude-*[1m] 追加进 /model 并走池子调度；"
+    : agent?.id === "claude-desktop"
+    ? "Claude Desktop 保留官方模型并追加聚合池模型 claude-fable-tb-*；官方模型直达 Anthropic，池模型走聚合调度；子 Agent 跟随主模型（需完全重启生效）；"
     : "";
-  const modelTitle = agent?.id === "codex" ? "子智能体模型" : "模型";
+  const modelTitle = agent?.id === "codex" || agent?.id === "claude-code" ? "子智能体模型" : "模型";
   const aggLabel = preview?.aggregation && preview.aggregation !== "all" ? `聚合 <code>${esc(preview.aggregation)}</code>，` : "聚合 <code>全部供应商</code>，";
   const agentFields = Array.isArray(agent?.config_fields) ? agent.config_fields : [];
   const mapParts = [];

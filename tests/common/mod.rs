@@ -27,6 +27,9 @@ pub struct Running {
 }
 
 pub static CAPTURED_CHAT: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
+/// 假 Claude 官方上游（`POST /official/v1/messages`）捕获的请求头（键小写）。
+pub static CAPTURED_OFFICIAL_HEADERS: std::sync::Mutex<Vec<std::collections::HashMap<String, String>>> =
+    std::sync::Mutex::new(Vec::new());
 
 impl Drop for Running {
     fn drop(&mut self) {
@@ -98,6 +101,7 @@ pub async fn start_fake() -> u16 {
         .route("/rate/v1/responses", post(fake_responses))
         .route("/official/responses", post(fake_official_responses))
         .route("/official/models", get(fake_official_models))
+        .route("/official/v1/messages", post(fake_official_messages))
         .route("/tier/v1/responses", post(fake_responses))
         .route("/tier/usage", get(fake_tier_usage))
         .route("/rl/v1/responses", post(fake_rate_limit_error))
@@ -391,6 +395,51 @@ pub async fn fake_official_models() -> Json<Value> {
             {"slug": "gpt-6.3-astra", "display_name": "GPT-6.3-Astra", "visibility": "list"}
         ]
     }))
+}
+
+/// 假 Anthropic 官方上游：记录请求头；按 `stream` 返回非流 JSON 或标准 SSE（含 usage）。
+pub async fn fake_official_messages(headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let mut captured = std::collections::HashMap::new();
+    for (name, value) in headers.iter() {
+        if let Ok(v) = value.to_str() {
+            captured.insert(name.as_str().to_ascii_lowercase(), v.to_string());
+        }
+    }
+    CAPTURED_OFFICIAL_HEADERS.lock().unwrap().push(captured);
+    let parsed = serde_json::from_slice::<Value>(&body).ok();
+    let model = parsed
+        .as_ref()
+        .and_then(|v| v.get("model").and_then(|m| m.as_str()))
+        .unwrap_or("claude-sonnet-5-5")
+        .to_string();
+    let stream = parsed
+        .as_ref()
+        .and_then(|v| v.get("stream").and_then(|m| m.as_bool()))
+        .unwrap_or(false);
+    if stream {
+        let sse = format!(
+            "event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_off\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"{model}\",\"content\":[],\"usage\":{{\"input_tokens\":10,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":0,\"output_tokens\":0}}}}}}\n\nevent: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\nevent: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"official-ok\"}}}}\n\nevent: content_block_stop\ndata: {{\"type\":\"content_block_stop\",\"index\":0}}\n\nevent: message_delta\ndata: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{{\"output_tokens\":5}}}}\n\nevent: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n"
+        );
+        return Response::builder()
+            .status(200)
+            .header("content-type", "text/event-stream")
+            .body(Body::from(sse))
+            .unwrap();
+    }
+    Json(json!({
+        "id": "msg_off",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": [{"type": "text", "text": "official-ok"}],
+        "usage": {
+            "input_tokens": 10,
+            "cache_read_input_tokens": 2,
+            "cache_creation_input_tokens": 0,
+            "output_tokens": 5
+        }
+    }))
+    .into_response()
 }
 
 pub async fn fake_claude_usage(headers: HeaderMap) -> Response {
@@ -935,6 +984,29 @@ impl Drop for OfficialBaseEnvGuard {
             std::env::set_var("TIERBEND_CODEX_OFFICIAL_BASE", prev);
         } else {
             std::env::remove_var("TIERBEND_CODEX_OFFICIAL_BASE");
+        }
+    }
+}
+
+/// 管理 `TIERBEND_CLAUDE_OFFICIAL_BASE` 的测试守卫（Claude 官方透明直通假上游）。
+pub struct ClaudeOfficialBaseEnvGuard {
+    pub prev: Option<String>,
+}
+
+impl ClaudeOfficialBaseEnvGuard {
+    pub fn set(value: &str) -> Self {
+        let prev = std::env::var("TIERBEND_CLAUDE_OFFICIAL_BASE").ok();
+        std::env::set_var("TIERBEND_CLAUDE_OFFICIAL_BASE", value);
+        Self { prev }
+    }
+}
+
+impl Drop for ClaudeOfficialBaseEnvGuard {
+    fn drop(&mut self) {
+        if let Some(prev) = self.prev.take() {
+            std::env::set_var("TIERBEND_CLAUDE_OFFICIAL_BASE", prev);
+        } else {
+            std::env::remove_var("TIERBEND_CLAUDE_OFFICIAL_BASE");
         }
     }
 }
