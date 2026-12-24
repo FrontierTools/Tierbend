@@ -7,10 +7,6 @@
 <h2 align="center">Frontier intelligence. Open-model costs.</h2>
 
 <p align="center">
-  <strong>Keep the flagship in command. Put affordable models to work.</strong>
-</p>
-
-<p align="center">
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="#how-to-use">Quick start</a> ·
   <a href="#easyharness-tierbend">Agent workflow</a> ·
@@ -19,60 +15,60 @@
 
 ---
 
-## One frontier model. An entire crew.
+## Everything has its price. Only cheap tokens are valuable tokens.
 
-A flagship model is remarkably good at understanding intent, making decisions and navigating a large codebase. It need not spend its scarce tokens on every file edit, test or routine fix.
+**Tierbend — Break the cost barrier. Bring frontier intelligence to everyday work.**
 
-Tierbend is a self-hosted model gateway built for that division of labor. Keep the official model as the lead agent, bring subscription-backed coding models into the same native agent workflow, and let Tierbend distribute requests across the available accounts.
+Tierbend is a local model gateway that brings frontier and affordable models into the same agent workflow. Keep the best intelligence in command, and put subscription capacity to work.
 
-### 1 : 10+
+## In practice: 1 : 10+
 
 **Official-model tokens : subscription-pool tokens**
 
-<table>
-<tr><td>GPT-6.3 · official ChatGPT</td><td>█</td></tr>
-<tr><td>DeepSeek V4.1 Flash · OpenCode Go</td><td>██████████+</td></tr>
-</table>
+In real development work, GPT-6.3 serves as the lead agent while DeepSeek V4.1 Flash (OpenCode Go subscription) powers its subagents. The subscription pool has processed more than ten times the official model's token volume.
 
-In the author's development workflow, the subscription pool has consumed more than ten times as many tokens as the official model. In other words, over 90% of the combined token volume went to the pool.
+<p align="center">
+  <img src="assets/tierbend-usage.png" alt="Tierbend usage dashboard showing 91% aggregation usage" width="100%">
+</p>
 
-No second coding agent to babysit. GPT-6.3 remains the native Codex lead; DeepSeek V4.1 Flash runs as its native subagents.
+<p align="center"><sub>Actual Tierbend usage · 91% of the displayed Codex-filtered token volume was handled by the aggregation pool. This is a token ratio, not a measured reduction in spending.</sub></p>
 
-The figures above describe an observed token ratio reported by the project author, not a benchmark or a claim of 90% monetary savings. Actual results depend on workload, account quotas, model pricing and agent behavior.
+| Role | Model | Responsibility |
+| :--- | :--- | :--- |
+| Lead agent | GPT-6.3 | Planning, decisions, arbitration |
+| Execution agent | DeepSeek V4.1 Flash | Implementation, self-checks, fixes |
+| Acceptance agent | DeepSeek V4.1 Flash | Independent review, re-verification |
 
-## How it works
+This is a recommended pairing, not a requirement. Choose supported models and plans according to the task and budget.
+
+## How Tierbend works
 
 ```mermaid
 flowchart TD
-    U[Developer] --> A[Codex · Lead agent]
-    A --> T[Local Tierbend gateway]
-    T -->|Official model| O[ChatGPT backend]
-    A -->|Native subagents| S[Execution / Review]
+    U[Developer] --> A[Main Agent · Frontier model]
+    A --> T[Tierbend · Local gateway]
+    T -->|Official route| O[Official model backend]
+    A -->|Delegate tasks| S[Subagents · Execution / Review]
     S --> T
-    T -->|Pool model| P[Quota-aware requests]
-    P --> G1[OpenCode Go · Account 1]
-    P --> G2[OpenCode Go · Account 2]
-    P --> G3[Other configured accounts]
-    S -->|Results and evidence| A
+    T -->|Pool route| P[Quota-aware scheduling]
+    P --> G1[Open-model subscription A]
+    P --> G2[Open-model subscription B]
+    P --> G3[Other subscriptions / APIs]
+    S -->|Deliverables and evidence| A
 ```
 
-The gateway routes requests. The lead agent decides what to delegate. Pool accounts are selected according to their quota windows, concurrency and availability. Native official-model requests remain on the official backend.
+The lead agent decides who does the work. Tierbend decides which account serves each pool request. Where official passthrough is supported, the official model remains on its original channel, outside pool scheduling.
 
-### What's inside
-
-- **One endpoint, many models.** OpenAI Responses, Chat Completions and Anthropic Messages, from one gateway.
-- **Subscription-aware pooling.** Multiple accounts, usage-window tracking (5-hour, weekly and monthly where supported), cooldowns, failover and concurrency controls.
-- **Native agent integration.** Codex, Claude Code, OpenCode, ZCode and more. Eighteen integration manifests are included; Claude Desktop and Antigravity are experimental.
-- **Inspect every request.** Actual model, account, token usage, retry history, latency, quota and estimated cost.
-- **Local-first.** Windows desktop with tray and console, or a headless Docker service. Integration configuration can be previewed and backed up before applying changes.
+- **Unified API:** OpenAI Responses, Chat Completions and Anthropic Messages, across multiple providers, models and accounts.
+- **Quota-aware scheduling:** Select accounts according to quota windows, usage progress, concurrency and availability, with rate limiting, cooldowns and failover. Make better use of the subscriptions already paid for.
+- **Agent integrations:** Eighteen configuration manifests, including Codex, Claude Code, OpenCode and ZCode. Preview configuration changes, back up and restore as needed. Claude Desktop and Antigravity integrations are experimental.
+- **Usage visibility:** Inspect the actual model, provider, token volume, quota progress, retry history and estimated cost.
 
 ## How to use
 
-### 1. Run Tierbend
+### 01 / Run Tierbend
 
-Download the Windows installer or portable package from [Releases](https://github.com/FrontierTools/Tierbend/releases), or build from source.
-
-**Windows**
+**Windows desktop**
 
 Requires Rust, Windows build prerequisites and WebView2 (normally included in Windows 11).
 
@@ -83,7 +79,7 @@ cargo build --release
 .\target\release\tierbend.exe
 ```
 
-Releases provide the Windows installer `Tierbend_<version>_x64-setup.exe` and the portable package `Tierbend-<version>-portable-win64.zip` (keep `Tierbend.exe` and `WebView2Loader.dll` in the same directory after extraction). To rebuild locally, run `.\scripts\build-desktop.ps1` (requires the Tauri build tooling).
+For an installer or portable package, run `.\scripts\build-desktop.ps1` (requires the Tauri build tooling). Prebuilt packages can be installed from [Releases](https://github.com/FrontierTools/Tierbend/releases) when published.
 
 **Docker**
 
@@ -93,102 +89,80 @@ cd Tierbend
 docker compose up -d --build
 ```
 
-Open `http://localhost:17523/`. Set your own `TIERBEND_CLIENT_KEY` and `TIERBEND_DASHBOARD_TOKEN` before startup, or retrieve the automatically generated credentials locally:
+Open `http://localhost:17523/` in a browser.
+
+Set `TIERBEND_CLIENT_KEY` and `TIERBEND_DASHBOARD_TOKEN` before startup, or retrieve the automatically generated credentials locally:
 
 ```sh
 docker exec tierbend cat /data/.tierbend/secrets.json
 ```
 
-Use the dashboard token to sign in and the client key to authenticate model requests. Keep both private and restrict network access to the service.
+The dashboard token grants access to the console; the client key authenticates model requests. Keep both private and restrict network access to the service.
 
-### 2. Add the model pool
+### 02 / Add providers
 
-In **Providers**, add OpenCode Go, enter the account's API key, and select DeepSeek V4.1 Flash. Add more authorized accounts to the pool if needed.
+In **Providers**, select a preset, enter the API key and enable the required models. Add authorized accounts from existing subscriptions and set appropriate concurrency limits.
 
-Set concurrency limits appropriate to each account. Tierbend can query supported live quotas, track the configured budget windows and distribute pool requests accordingly.
+Tierbend queries live quotas where supported. Other channels can use configured periodic budgets. Create separate model pools in **Aggregations**.
 
-### 3. Keep Codex on the official main model
+### 03 / Connect an agent
 
-This is the recommended starting configuration:
+Using Codex with an official lead and pooled subagents as an example:
 
-| Role | Model | Channel |
-| :--- | :--- | :--- |
-| Lead / planning / arbitration | GPT-6.3 | Official ChatGPT login |
-| Implementation | DeepSeek V4.1 Flash | OpenCode Go subscription |
-| Independent acceptance | DeepSeek V4.1 Flash | OpenCode Go subscription |
+1. Add OpenCode Go and enable DeepSeek V4.1 Flash.
+2. Open **Agent → Codex**, select the aggregation and default subagent model, then preview and enable the integration.
+3. Restart Codex and select GPT-6.3 as the main model, keeping the official ChatGPT login.
+4. Start a new session with the Easyharness-Tierbend project instructions below.
+5. Delegate a small native subagent task. In **Usage**, verify that the lead uses the official channel and the subagent uses the pool.
 
-1. In **Agent → Codex**, choose the aggregation and the pool model for the default subagent.
-2. Enable the integration after reviewing the configuration preview.
-3. Restart Codex. Keep the official ChatGPT model selected as the main model.
-4. Start a new session and apply the project instructions below.
-5. Ask Codex to run a small native subagent task. Open **Usage** and check that the lead request used the official backend and the subagent used the pool.
+Other supported agents can be configured directly in the integration panel without manually editing their configuration files.
 
-Tierbend configures the Codex catalog and default subagent model without requiring the main model to become a third-party alias. The official login stays in place. Check account entitlements and client compatibility when selecting models.
-
-### 4. Use any compatible client
+<details>
+<summary><strong>Connect a compatible client manually</strong></summary>
 
 | Deployment | Base URL |
 | :--- | :--- |
 | Windows | `http://127.0.0.1:15723/v1` |
 | Docker | `http://127.0.0.1:17523/v1` |
 
-Use the Tierbend client key, not a provider API key, for these gateway endpoints.
+Standard API clients authenticate using the Tierbend client key, not an upstream provider's API key. Custom aggregations are exposed at `/agg/{id}/v1`.
 
-Custom aggregations are available at `/agg/{id}/v1`. Select an aggregation in the Agent panel or configure a compatible client manually. To check the service, query `/healthz` on its listening port.
+Check service status via `/healthz` on the corresponding port.
+
+</details>
 
 ## Easyharness-Tierbend
 
-**Tierbend handles model routing. Easyharness-Tierbend handles the work.**
+**Tierbend routes models. Easyharness-Tierbend divides the work.**
 
-**The prompt is what makes split scheduling happen.** Tierbend only routes requests; it never silently downgrades a lead-agent request to the subscription pool. Without an explicit division of labor, even a perfectly configured pool can sit idle while the expensive main agent does everything. The prompt must require the lead agent to plan, delegate and arbitrate while implementation runs on native subagents using the configured pool model, so lead requests stay on the official model and subagent requests go to the pool.
+Connecting multiple models does not make them collaborate. If the lead agent still does everything, the subscription pool stays idle.
 
-Ready-to-use prompt files are included in the repository:
-
-- English: [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md)
-- 简体中文: [`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md)
-
-For Codex, append the following to the project's `AGENTS.md` (or use `~/.codex/AGENTS.md` for a user-wide workflow). Preserve existing project rules; if multiple tools share a repository, keep their global workflow instructions separate from shared project facts.
+Append the following instructions to the project's `AGENTS.md`, or put them in `~/.codex/AGENTS.md` as a user-wide Codex workflow. Preserve existing project rules. When multiple agent clients share a repository, keep client-specific workflows separate from shared project facts.
 
 <details>
-<summary><strong>Copy the project instructions (same as prompts/easyharness-tierbend.md)</strong></summary>
+<summary><strong>Copy project instructions</strong></summary>
 
 ```markdown
 # Easyharness-Tierbend
 
-- The lead agent owns intent, scope, planning, task assignment and final decisions.
-  Delegate implementation to native subagents using the configured pool model.
-- Start from the project map (`AGENTS.md` or the module entry point) and route to
-  the smallest relevant file set. Do not open with a repository-wide scan or an
-  unrelated global review.
-- Give each task a goal, boundary, deliverable and verifiable acceptance criteria.
-  Let the executor decide how to implement it. Reserve frontier reasoning for
-  material design decisions, blockers and disputed results.
-- Executors own implementation, self-checks and corrections. Independent acceptance
-  agents inspect evidence against the original task criteria when the change warrants
-  independent review. The lead resolves exceptions; it does not repeat routine work.
-- Match context, reasoning and verification depth to the task, not the size of the
-  repository. Small reversible changes need only scoped execution and targeted checks.
-- Keep shared project facts and consequential decisions in the existing project memory.
-  Avoid duplicate ledgers and repetitive reporting. Stop once acceptance is met.
+- The lead agent owns intent, planning, task delegation and final decisions. Delegate implementation to native subagents using the configured subscription-pool model.
+- Define each task's goal, scope, deliverables and verifiable acceptance criteria without prescribing the implementation. Escalate major design decisions, blockers and disputed results to the lead.
+- Execution agents own implementation, self-checks and fixes. Changes requiring independent acceptance are reviewed by a separate subagent against the original criteria. The executor fixes defects for re-verification; the lead does not repeat routine work.
+- Match reasoning depth, context and verification scope to the task, not the size of the repository. Small reversible tasks need only scoped implementation and targeted verification.
+- Write significant changes and key decisions back to existing project memory. Avoid duplicate records and repetitive reporting. Deliver once acceptance criteria are met.
 ```
 
 </details>
 
-The lead defines the problem, the execution agent produces the artifact, and a separate acceptance agent checks consequential changes. Fixes are delegated back for targeted re-verification. This is a workflow, not a hidden automatic model-selection policy; Tierbend does not silently turn a lead request into a cheap-model request.
-
-## Measure the work, not the hype
-
-The **Usage** view shows which model handled each request, pool quota progress and estimated API cost. Use it to compare actual task completion, retries, token distribution and subscription consumption.
-
-The 1:10+ ratio is a starting observation. The metric that matters is the cost of accepted work.
+The lead defines the problem, the executor delivers the work, and the acceptance agent checks the evidence. Tierbend routes model requests; it neither makes task-level decisions nor silently downgrades the lead model.
 
 ## Notes
 
-- Provider accounts, credentials and subscription eligibility are the user's responsibility. Tierbend does not provide paid model access.
-- Data directory: `%APPDATA%\Tierbend\` on Windows; `/data` in Docker. Protect keys, configuration, backups and request databases.
-- Presets and integrations vary in verification status. See [provider presets](assets/config/presets.yaml) and [agent manifests](assets/agents/) before using a new channel.
-- Collaboration prompt files live in [`prompts/`](prompts/) (Easyharness-Tierbend, in Chinese and English).
-- Report issues with redacted diagnostics. Test changes with `cargo test --no-default-features`.
+- Tierbend does not supply model credits or subscriptions. Use authorized provider accounts and plans.
+- Data directories: `%APPDATA%\Tierbend\` on Windows; `/data` in Docker. Protect credentials, configuration backups and request databases.
+- [Provider presets](assets/config/presets.yaml) · [Agent manifests](assets/agents/) · [Issues](https://github.com/FrontierTools/Tierbend/issues)
+- Collaboration prompt files: [`prompts/easyharness-tierbend.md`](prompts/easyharness-tierbend.md) · [`prompts/easyharness-tierbend.zh-CN.md`](prompts/easyharness-tierbend.zh-CN.md)
+- Contributions are welcome. Run tests with `cargo test --no-default-features` and redact diagnostic data before sharing.
 
 MIT · [FrontierTools](https://github.com/FrontierTools)
 
