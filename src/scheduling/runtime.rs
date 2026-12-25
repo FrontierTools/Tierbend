@@ -519,6 +519,17 @@ impl Pool {
         &self.store
     }
 
+    /// 已启用账号集合；临时冷却和额度不代表配置失效。
+    pub fn enabled_account_names(&self) -> HashSet<String> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .accounts
+            .iter()
+            .filter(|(_, rt)| !rt.disabled)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// 账号是否启用且不在冷却中（实时额度探测前过滤）。
     pub fn account_active(&self, name: &str) -> bool {
         let now = now_f64();

@@ -1,7 +1,7 @@
 # Tierbend 项目地图与记忆
 
 > 唯一权威入口：本文件。`CLAUDE.md` 只做项目级入口并 `@AGENTS.md`。
-> 最近核对于：2026-12-25（v0.3.45，暂停 Docker 部署）。
+> 最近核对于：2026-12-25（v0.3.46，Agent 接入与界面优化）。
 
 ## 1. 一句话定位
 
@@ -138,7 +138,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
   - 结构/文档守卫：`cargo test --no-default-features --test structure`
 - 全量（跨模块、公共行为或发版前）：`cargo test --no-default-features`；Windows 内存紧张时加 `CARGO_BUILD_JOBS=1`。
 - 构建：`cargo build --release`；桌面安装包 `.\scripts\build-desktop.ps1`。
-- 最近实际基线（2026-12-25，v0.3.45）：`cargo test --no-default-features --locked` 通过（71 单元 + 75 业务集成 + 7 结构守卫，共 153 项，0 失败）。
+- 最近实际基线（2026-12-25，v0.3.46）：`cargo test --no-default-features --locked` 通过（71 单元 + 75 业务集成 + 7 结构守卫，共 153 项，0 失败）。
 - 只做文档/地图维护不跑全量测试；引用基线时注明日期，不把旧记录伪装成本次运行。
 
 ## 7. 禁区与注意事项
@@ -153,9 +153,10 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 
 ## 8. 当前状态与下一步
 
-- 当前版本：v0.3.45（2026-12-25）。
+- 当前版本：v0.3.46（2026-12-25）。
+- 本版 UI 优化：接入预览结构化摘要、折叠 Diff 与固定操作栏；新接入前及确认前检查所选聚合已启用路由账号；首次使用四步进度、网关与池状态区分、Tierbend 模式统计与 Agent 优先展示。Agent 标签统一中文字体并移除上下文展示，实际上下文配置保留。隔离浏览器验证空池及二次校验、双尺寸预览和真实字体渲染，未写真实客户端。
 - 本次变更：暂停 Docker 构建及部署入口；保留 Windows 桌面、CLI、Agent 注入及套餐池。上一版 Claude Code 接入将 haiku、sonnet、opus、fable 及 small-fast 模型别名统一映射至选定的聚合池子模型；保留官方模型直通能力，Claude Desktop 子 Agent 仍跟随主模型。中英文 README 已同步别名配置与实际路由验证说明。
-- 基线：v0.3.45 全量测试 153 项通过（71 单元 + 75 业务集成 + 7 结构守卫）；其中 `agents_flow` 12/12、`gateway_api` 25/25。实际 Claude Code 客户端的主子模型路由仍需升级后在真实会话核对。
+- 基线：v0.3.46 全量测试 153 项通过（71 单元 + 75 业务集成 + 7 结构守卫）；其中 `agents_flow` 12/12、`gateway_api` 25/25。实际 Claude Code 客户端的主子模型路由仍需升级后在真实会话核对。
 - 待办/搁置：资源池精准额度适配、更多官方额度适配器、Gemini CLI 原生入站等 README 中列出的后续事项。
 
 ## 9. 跨会话协作约定

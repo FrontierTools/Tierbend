@@ -1197,7 +1197,7 @@ function tierbendChartHtml() {
   const saved = total > 0 && poolTotal > 0
     ? `<span class="tierbend-saved">聚合占 ${Math.round((poolTotal / total) * 100)}% · 约省 ${fmtTokens(poolTotal)} 官方 Token${tailNote}</span>`
     : "";
-  return `<div class="tierbend-chart-block">${head(saved)}${tierbendChartSvg(windows, range, selected)}</div>`;
+  return `<div class="tierbend-chart-block">${head(saved)}${total > 0 ? tierbendChartSvg(windows, range, selected) : `<div class="official-empty">暂无请求记录，成功调用后显示用量对比。</div>`}</div>`;
 }
 
 function renderOfficialCard(item) {
@@ -1447,13 +1447,13 @@ function renderQuota() {
       <div class="section-head">
         <div class="section-title">${quotaTitleHtml()}</div>
       </div>
+      ${official}
       ${poolProgressHtml()}
       <div class="quota-usage-head"><span class="norm-title">资源池使用额度</span></div>
       <div class="quota-usage-layout">
         ${poolAggregateSkeletonHtml()}
         <div class="quota-scroll-list" tabindex="0" aria-label="单个供应商额度">${Array.from({ length: 4 }, () => skeletonCardHtml()).join("")}</div>
       </div>
-      ${official}
     </section>`;
   }
   const accounts = (q.accounts || []).filter((a) => a.state !== "disabled");
@@ -1461,13 +1461,13 @@ function renderQuota() {
     <div class="section-head">
       <div class="section-title">${quotaTitleHtml()}</div>
     </div>
+    ${official}
     ${poolProgressHtml()}
     <div class="quota-usage-head"><span class="norm-title">资源池使用额度</span></div>
     <div class="quota-usage-layout">
       ${poolAggregateHtml()}
       <div class="quota-scroll-list" tabindex="0" aria-label="单个供应商额度">${accounts.map(renderQuotaCard).join("") || `<div class="empty">暂无启用账号</div>`}</div>
     </div>
-    ${official}
   </section>`;
 }
 
@@ -1736,62 +1736,60 @@ function onboardingDismissed() {
   try { return localStorage.getItem("tierbend-onboarding-dismissed") === "1"; } catch { return false; }
 }
 
+
 function onboardingHtml() {
   const ov = state.overview;
   if (!ov) return "";
   const total = Number(ov.summary_all?.requests) || 0;
-  const active = activeAccounts();
-  const apiUrl = apiBaseUrl();
-  let html = "";
-  if (active.length === 0) {
-    html += `<div class="notice warn onboarding-warn">
-      <span><strong>还没有启用中的账号</strong>：到「供应商」添加供应商并填写 API Key（或配置 api_key_env 环境变量）后，池子才会开始调度。</span>
-      <button class="btn small primary" type="button" data-action="goto" data-view="providers">去供应商</button>
-    </div>`;
+  const successful = Number(ov.summary_all?.ok) || 0;
+  const hasAccounts = activeAccounts().length > 0;
+  const data = state.agentsData;
+  const aggs = agentAggList(data || {});
+  const hasRoute = aggs.some((g) => (g.enabled_models || []).length > 0);
+  const connected = (data?.agents || []).some((a) => a.enabled && agentPoolReady(a, data));
+  const firstUse = !successful && !onboardingDismissed();
+  if (!firstUse) {
+    return hasAccounts ? "" : `<div class="notice warn onboarding-warn"><span><strong>资源池尚未配置可用账号</strong> · 网关已启动，但池内模型无法通过尚未启用的账号调用。</span><button class="btn small primary" type="button" data-action="goto" data-view="providers">配置供应商</button></div>`;
   }
-  if (total === 0 && !onboardingDismissed()) {
-    html += `<section class="panel onboarding-card">
-      <div class="onboarding-head">
-        <div><h2>三步开始使用 Tierbend</h2><span class="section-meta">对外只用一个本地地址，把多个 API 套餐接给常用 Agent</span></div>
-        <button class="btn small ghost" type="button" data-action="dismiss-onboarding">不再显示</button>
-      </div>
-      <ol class="onboarding-steps">
-        <li>
-          <div class="ob-step-body"><strong>1. 配置供应商与账号</strong><span>填写各家的 API Key、并发与额度；OpenCode Go 预设已经带上必需请求头。</span></div>
-          <button class="btn small" type="button" data-action="goto" data-view="providers">去供应商</button>
-        </li>
-        <li>
-          <div class="ob-step-body">
-            <strong>2. 接入 Agent</strong>
-            <span>在「Agent」打开 Claude Code / Claude Desktop / Codex / Antigravity 开关（先预览再确认）；也可以手动使用地址与配置页里的客户端 Key。</span>
-            <span class="ob-actions">
-              <code>${esc(apiUrl)}</code>
-              <button class="btn small ghost" type="button" data-copy="${esc(apiUrl)}">复制地址</button>
-              <button class="btn small" type="button" data-action="goto" data-view="agents">去 Agent</button>
-            </span>
-          </div>
-        </li>
-        <li>
-          <div class="ob-step-body"><strong>3. 发起请求查看用量</strong><span>客户端发出请求后，这里会出现用量、成本（本地估算）、趋势图与带尝试链的请求日志。</span></div>
-        </li>
-      </ol>
-    </section>`;
-  }
-  return html;
+  const step = !hasAccounts ? 0 : !hasRoute ? 1 : !connected ? 2 : 3;
+  const steps = [
+    { title: "添加供应商", body: "填写 API Key，确认账号已启用。", done: hasAccounts },
+    { title: "选择聚合", body: hasRoute ? "默认聚合已准备好，可直接使用或自定义。" : "聚合需要包含已启用账号的模型路由。", done: hasRoute },
+    { title: "接入 Agent", body: "选择聚合及子模型，预览并确认写入配置。", done: connected },
+    { title: "验证首次请求", body: total ? "尚未有成功请求，查看日志排查。" : "从客户端发送一次请求，确认运行结果。", done: false }
+  ];
+  const targets = ["providers", "aggregations", "agents"];
+  const labels = ["配置供应商", "配置聚合", "接入 Agent"];
+  const action = step === 3
+    ? `<button class="btn primary" type="button" data-action="refresh">刷新请求结果</button>`
+    : `<button class="btn primary" type="button" data-action="goto" data-view="${targets[step]}">${labels[step]}</button>`;
+  return `<section class="panel onboarding-card">
+    <div class="onboarding-head"><div><span class="ob-kicker">首次接入</span><h2>开始使用 Tierbend</h2><span class="section-meta">网关、套餐池、客户端和请求验证，逐步就绪。</span></div><button class="btn small ghost" type="button" data-action="dismiss-onboarding">不再显示</button></div>
+    <ol class="onboarding-steps ob-progress">${steps.map((item,i)=> `<li class="${item.done ? "done" : i===step ? "current" : "pending"}"><span class="ob-index">${item.done ? "✓" : i+1}</span><div class="ob-step-body"><strong>${item.title}</strong><span>${item.body}</span></div></li>`).join("")}</ol>
+    <div class="ob-primary"><div><strong>${steps[step].title}</strong><span class="section-meta">${step === 3 ? "也可手动配置兼容客户端：" : "完成当前步骤后继续。"}</span>${step>=2 ? `<span class="ob-manual"><code>${esc(apiBaseUrl())}</code> <button class="btn small ghost" type="button" data-copy="${esc(apiBaseUrl())}">复制地址</button><button class="btn small ghost" type="button" data-action="goto" data-view="settings">手动配置</button></span>` : ""}</div>${action}</div>
+  </section>`;
 }
 
+function overviewParts() {
+  const empty = state.overview && !(Number(state.overview.summary_all?.requests) || 0);
+  const hasAccounts = activeAccounts().length > 0;
+  return {
+    "onboarding-slot": onboardingHtml(),
+    "quota-slot": empty && !hasAccounts ? "" : renderQuota(),
+    "filter-slot": empty ? "" : renderFilterRow(),
+    "usage-slot": empty ? "" : renderUsagePanel(),
+    "data-slot": empty && !onboardingDismissed() ? "" : renderDataPanel()
+  };
+}
 function renderOverview() {
-  return `<div id="onboarding-slot" class="slot">${onboardingHtml()}</div><div id="quota-slot" class="slot">${renderQuota()}</div><div id="filter-slot" class="slot">${renderFilterRow()}</div><div id="usage-slot" class="slot">${renderUsagePanel()}</div><div id="data-slot" class="slot">${renderDataPanel()}</div>`;
+  return Object.entries(overviewParts()).map(([id, html]) => `<div id="${id}" class="slot" ${html ? "" : "hidden"}>${html}</div>`).join("");
 }
-
 function patchOverviewSlots() {
   if (currentView() !== "overview") return;
-  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-  set("onboarding-slot", onboardingHtml());
-  set("quota-slot", renderQuota());
-  set("filter-slot", renderFilterRow());
-  set("usage-slot", renderUsagePanel());
-  set("data-slot", renderDataPanel());
+  for (const [id, html] of Object.entries(overviewParts())) {
+    const el = document.getElementById(id);
+    if (el) { el.innerHTML = html; el.hidden = !html; }
+  }
 }
 
 // ---------------- providers ----------------
@@ -2785,6 +2783,21 @@ function agentAggList(data = state.agentsData || {}) {
   return [{ id: "all", name: "全部供应商", models: (state.overview?.routes || []).map((r) => r.alias).filter(Boolean), default_model: data.default_model || state.overview?.default_model }];
 }
 
+
+function agentPoolReady(agent, data = state.agentsData) {
+  const agg = (data?.aggregations || []).find((g) => g.id === (agent?.aggregation || "all"));
+  const enabled = agg?.enabled_models || [];
+  return agent?.id === "claude-desktop" ? enabled.length > 0 : enabled.includes(agent?.model || agg?.default_model);
+}
+async function checkNewAgentReady(id, model, aggregation) {
+  const data = await api("/api/agents");
+  state.agentsData = data;
+  const agent = (data.agents || []).find((a) => a.id === id);
+  if (agent?.enabled || agentPoolReady({ ...agent, id, model, aggregation }, data)) return true;
+  toast("当前聚合模型没有已启用账号。请先配置供应商或选择其他聚合模型。");
+  return false;
+}
+
 function formatTokenCount(n) {
   const v = Number(n) || 0;
   if (v >= 1_000_000 && v % 1_000_000 === 0) return `${v / 1_000_000}M`;
@@ -2799,12 +2812,15 @@ function agentSummaryChips(a, aggs) {
   const aggName = agg?.name || curAgg;
   const defaultModel = agg?.default_model || state.agentsData?.default_model || "-";
   const modelLabel = a.model || `默认 (${defaultModel})`;
+  const modelReady = agentPoolReady(a);
   const fields = Array.isArray(a.config_fields) ? a.config_fields : [];
   const chips = [
+    (a.id === "codex" || a.id === "claude-code") ? `<span class="agent-chip"><b>主模型</b><span>官方模型</span></span>` : "",
     `<span class="agent-chip"><b>聚合</b><span>${esc(aggName)}</span></span>`,
     a.id === "claude-desktop"
       ? `<span class="agent-chip"><b>模型</b><span>官方 + 池</span></span>`
-      : `<span class="agent-chip"><b>${a.id === "codex" || a.id === "claude-code" ? "子智能体" : "模型"}</b><span class="mono">${esc(modelLabel)}</span></span>`,
+      : `<span class="agent-chip"><b>${a.id === "codex" || a.id === "claude-code" ? "子智能体" : "模型"}</b><span>${esc(modelLabel)}</span></span>`,
+    !modelReady ? `<span class="agent-chip agent-chip-warn">无已启用账号</span>` : "",
   ];
   if (fields.includes("haiku_model")) {
     const slotText = (value, fallbackOfficial) => {
@@ -2817,23 +2833,22 @@ function agentSummaryChips(a, aggs) {
     const haikuText = a.haiku_model === CLAUDE_SLOT_OFFICIAL
       ? "官方原生（不映射）"
       : (a.haiku_model && a.haiku_model !== CLAUDE_SLOT_DEFAULT ? a.haiku_model : `跟随默认（${defaultModel}）`);
-    chips.push(`<span class="agent-chip"><b>Haiku</b><span class="mono">${esc(haikuText)}</span></span>`);
+    chips.push(`<span class="agent-chip"><b>Haiku</b><span>${esc(haikuText)}</span></span>`);
     for (const [key, field] of [["Sonnet", "sonnet_model"], ["Opus", "opus_model"], ["Fable", "fable_model"]]) {
       if (!fields.includes(field)) continue;
       const raw = a[field];
       if (!raw) continue;
       const text = slotText(raw, true);
-      if (text) chips.push(`<span class="agent-chip"><b>${key}</b><span class="mono">${esc(text)}</span></span>`);
+      if (text) chips.push(`<span class="agent-chip"><b>${key}</b><span>${esc(text)}</span></span>`);
     }
   }
-  if (fields.includes("context_window")) chips.push(`<span class="agent-chip"><b>上下文</b><span>${esc(formatTokenCount(a.context_window || 1000000))}</span></span>`);
   return chips.join("");
 }
 
 function renderAgents() {
   const d = state.agentsData || { agents: [], base_url: "", default_model: "", aggregations: [] };
   const aggs = agentAggList(d);
-  const cards = (d.agents || []).map((a) => `<article class="agent-card ${a.enabled ? "enabled" : ""}" data-agent-card="${esc(a.id)}">
+  const cards = (list) => list.map((a) => `<article class="agent-card ${a.enabled ? "enabled" : ""}" data-agent-card="${esc(a.id)}">
       <div class="agent-card-head">
         <div class="agent-left">
           <span class="agent-logo"><img src="/logos/${esc(a.logo || "claude.svg")}" alt="" width="22" height="22"></span>
@@ -2843,7 +2858,7 @@ function renderAgents() {
               <span class="pill neutral">${esc(protocolLabel(a.protocol))}</span>
               ${a.experimental ? `<span class="pill neutral">实验</span>` : ""}
             </div>
-            <span class="agent-status">${a.enabled ? "已接入" : "未接入"}</span>
+            <span class="agent-status" title="${a.enabled ? "连接配置已保存，实际路由待验证" : ""}">${a.enabled ? "已写入配置" : "未接入"}</span>
           </div>
         </div>
         <button class="switch ${a.enabled ? "on" : ""}" type="button" role="switch" aria-checked="${a.enabled ? "true" : "false"}" aria-label="${esc(a.name)} 接入开关" data-action="agent-toggle" data-agent="${esc(a.id)}" data-enabled="${a.enabled ? "true" : "false"}"></button>
@@ -2855,7 +2870,10 @@ function renderAgents() {
         ${a.enabled ? `<button class="btn small ghost" type="button" data-action="agent-resync" data-agent="${esc(a.id)}" title="按当前配置重新写入客户端文件（保留首次接入前的原始快照）">重新写入配置</button>` : ""}
       </div>
     </article>`).join("");
-  return `<div id="agents-slot" class="view-slot"><div class="agent-grid">${cards}</div></div>`;
+  const core = (d.agents || []).filter(a => a.id === "codex" || a.id === "claude-code");
+  const others = (d.agents || []).filter(a => a.id !== "codex" && a.id !== "claude-code");
+  const warning = aggs.some(a => (a.enabled_models || []).length) ? "" : `<div class="notice warn agent-page-warn"><span>先配置好资源池，再启用新的 Agent。已接入的客户端仍可停用恢复。</span><button class="btn small" type="button" data-action="goto" data-view="providers">配置供应商</button></div>`;
+  return `<div id="agents-slot" class="view-slot">${warning}<section class="agent-section"><h2>Tierbend 模式</h2><div class="agent-grid agent-core-grid">${cards(core)}</div></section><section class="agent-section"><h2>通用聚合接入</h2><div class="agent-grid">${cards(others)}</div></section></div>`;
 }
 
 function agentConfigHtml(agent, aggs, selectedAgg = null) {
@@ -2864,12 +2882,14 @@ function agentConfigHtml(agent, aggs, selectedAgg = null) {
   const agg = aggs.find((g) => g.id === curAgg) || aggs[0];
   const models = agg?.models || [];
   const defaultModel = agg?.default_model || state.agentsData?.default_model || "-";
+  const enabledModels = agg?.enabled_models || [];
+  const availability = (model) => enabledModels.includes(model) ? "" : " · 无已启用账号";
   const fields = Array.isArray(agent.config_fields) ? agent.config_fields : [];
   const modelVal = agent.model || "";
   const contextVal = agent.context_window || 1000000;
   const safeModelVal = models.includes(modelVal) ? modelVal : "";
-  const modelOpts = [`<option value="">跟随聚合默认 (${esc(defaultModel)})</option>`]
-    .concat(models.map((m) => `<option value="${esc(m)}" ${safeModelVal === m ? "selected" : ""}>${esc(m)}</option>`))
+  const modelOpts = [`<option value="">跟随聚合默认 (${esc(defaultModel)}${availability(defaultModel)})</option>`]
+    .concat(models.map((m) => `<option value="${esc(m)}" ${safeModelVal === m ? "selected" : ""}>${esc(m)}${availability(m)}</option>`))
     .join("");
   const claudeSlots = CLAUDE_SLOT_META.filter(([, field]) => fields.includes(field));
   const claudeMapHtml = claudeSlots.length
@@ -2977,13 +2997,13 @@ function renderAggregations() {
           return `<span class="chip">${esc(n)}${picked ? ` · ${esc(picked.join(" / "))}` : ""}</span>`;
         }).join("") || `<span class="agg-muted">暂无供应商</span>`}</div></div>
         <div class="aggregation-line"><span class="agg-k">默认聚合模型</span><div class="agg-default-model" data-agg-default="${esc(a.id)}" data-model-name="${esc(defaultModel)}">
-          <span class="agg-default-name mono">${defaultModel ? esc(defaultModel) : "暂无可用路由"}</span>
+          <span class="agg-default-name mono">${defaultModel ? esc(defaultModel) : "暂无可用路由"}${defaultModel && !(a.enabled_models || []).includes(defaultModel) ? " · 无已启用账号" : ""}</span>
           ${defaultModel ? `<button class="icon-btn pencil-btn" type="button" data-action="rename-default-model" data-id="${esc(a.id)}" aria-label="修改默认聚合模型名称" title="修改默认聚合模型名称">${pencilIcon}</button>` : ""}
         </div></div>
-        ${otherModels.length ? `<div class="aggregation-line"><span class="agg-k">其他模型</span><div class="agg-chips">${otherModels.map((m) => `<span class="chip mono">${esc(m)}</span>`).join("")}</div></div>` : ""}
+        ${otherModels.length ? `<div class="aggregation-line"><span class="agg-k">其他模型</span><div class="agg-chips">${otherModels.map((m) => `<span class="chip mono">${esc(m)}${(a.enabled_models || []).includes(m) ? "" : " · 无已启用账号"}</span>`).join("")}</div></div>` : ""}
       </div>
       <div class="aggregation-foot">
-        <span class="section-meta">${providers.length} 个供应商 · ${accountCount == null ? "-" : accountCount} 个账号 · ${models.length} 个模型</span>
+        <span class="section-meta">${providers.length} 个供应商 · ${accountCount == null ? "-" : accountCount} 个账号 · ${models.length} 个模型 · ${Number(a.enabled_account_count)||0} 个已启用路由账号</span>
         <span class="section-meta">${isAll ? "入口 <code>/v1</code>" : `入口 <code>/agg/${esc(a.id)}/v1</code>`}</span>
       </div>
     </section>`;
@@ -3098,45 +3118,40 @@ function openAgentDialog(id, action, preview, model = "", aggregation = "all") {
     const counts = f.added_lines != null || f.removed_lines != null
       ? `<span class="diff-count">+${f.added_lines || 0} −${f.removed_lines || 0}</span>` : "";
     const conflictTag = f.modified_since_inject ? `<span class="pill warn">接入后被修改</span>` : "";
-    return `<div class="agent-file">
-      <div class="agent-file-head"><span class="pill neutral">${esc(agentActionLabel(f.action))}</span><span class="mono agent-file-path">${esc(f.path)}</span>${counts}${conflictTag}</div>
+    return `<details class="agent-file"><summary class="agent-file-head"><span class="pill neutral">${esc(agentActionLabel(f.action))}</span><span class="mono agent-file-path">${esc(f.path)}</span>${counts}${conflictTag}</summary>
       ${diffBlock}
-    </div>`;
+    </details>`;
   }).join("");
-  const modelLabel = preview?.model_selection ? `指定模型 <code>${esc(preview.model_selection)}</code>` : "跟随聚合默认模型";
-  const codexNote = agent?.id === "codex"
-    ? "Codex 主模型保持 ChatGPT 官方登录，官方模型请求经本机网关直接转发（不进入池子调度/统计）；池内模型进入池子调度；"
-    : agent?.id === "claude-code"
-    ? "Claude Code 内置官方模型保持可见并直达 Anthropic（仅本机回环监听、临时只读本机 Claude 登录凭据）；聚合池模型以 tb-claude-*[1m] 追加进 /model 并走池子调度；"
-    : agent?.id === "claude-desktop"
-    ? "Claude Desktop 保留官方模型并追加聚合池模型 claude-fable-tb-*；官方模型直达 Anthropic，池模型走聚合调度；子 Agent 跟随主模型（需完全重启生效）；"
-    : "";
-  const modelTitle = agent?.id === "codex" || agent?.id === "claude-code" ? "子智能体模型" : "模型";
-  const aggLabel = preview?.aggregation && preview.aggregation !== "all" ? `聚合 <code>${esc(preview.aggregation)}</code>，` : "聚合 <code>全部供应商</code>，";
-  const agentFields = Array.isArray(agent?.config_fields) ? agent.config_fields : [];
-  const mapParts = [];
-  if (preview && agentFields.includes("haiku_model")) {
-    for (const [key, field, label] of [
-      ["haiku_model", "haiku_model", "Haiku"],
-      ["sonnet_model", "sonnet_model", "Sonnet"],
-      ["opus_model", "opus_model", "Opus"],
-      ["fable_model", "fable_model", "Fable"],
-    ]) {
-      if (!agentFields.includes(field) || !preview[key]) continue;
-      if (key === "haiku_model" || preview[key] !== preview.default_model) {
-        mapParts.push(`${label}=${preview[key]}`);
-      }
-    }
-  }
-  const haikuNote = mapParts.length
-    ? `原生模型映射 ${mapParts.map((p) => `<code>${esc(p)}</code>`).join(" / ")}，`
-    : "";
-  const contextNote = (agent?.id === "antigravity" || agent?.id === "codex") && preview?.context_window
-    ? `上下文上限 <code>${esc(preview.context_window)}</code>，`
-    : "";
+
+  const modelLabel = preview?.default_model || "—";
+  const dual = agent?.id === "codex" || agent?.id === "claude-code";
+  const official = dual || agent?.id === "claude-desktop";
+  const aggs = agentAggList(state.agentsData || {});
+  const agg = aggs.find((g) => g.id === (preview?.aggregation || aggregation));
+  const aggLabel = agg?.name || preview?.aggregation || aggregation;
+  const fields = Array.isArray(agent?.config_fields) ? agent.config_fields : [];
+  const mapParts = ["haiku_model","sonnet_model","opus_model","fable_model"].filter(k => fields.includes(k) && preview?.[k]).map(k => `${k.replace("_model","")}=${preview[k]}`);
+  const item = (label, value) => `<div class="agent-review-item"><span>${label}</span><strong>${value}</strong></div>`;
+  const context = preview?.context_window ? item("上下文上限", esc(String(preview.context_window))) : "";
+  const routeNote = ({
+    codex: "主模型保留 ChatGPT 官方登录；官方请求直通，不占用池内账号。",
+    "claude-code": "官方模型直通 Anthropic（仅本机回环监听，临时只读原登录凭据）；子 Agent 使用池模型。",
+    "claude-desktop": "官方模型直通 Anthropic（仅本机回环监听）；子 Agent 跟随主模型，完全重启 Claude Desktop 后生效。"
+  })[agent?.id] || "此客户端将通过 Tierbend 聚合池发送模型请求。";
   const intro = action === "enable"
-    ? `<div class="notice">${codexNote}${aggLabel}将写入以下客户端配置，API 地址 <code>${esc(preview?.v1_url || preview?.root_url || "")}</code>，${modelTitle} <code>${esc(preview?.default_model || "")}</code>（${modelLabel}），${haikuNote}${contextNote}密钥 ${esc(preview?.api_key_masked || "")}（已脱敏）。修改前会保留原始文件快照，停用时恢复。</div>`
-    : `<div class="notice">将按接入前快照恢复以下文件：</div>`;
+    ? `<section class="agent-review"><p class="agent-review-note">${routeNote}</p>
+      <div class="agent-review-grid">
+        ${official ? item("主模型", agent.id==="claude-desktop" ? "官方或聚合（子 Agent 跟随主模型）" : "官方模型（保持原登录）") : ""}
+        ${item(dual ? "子模型" : "聚合模型", `<code>${esc(modelLabel)}</code>`)}
+        ${item("聚合", esc(aggLabel))}
+        ${item("API 地址", `<code>${esc(preview?.v1_url || preview?.root_url || "")}</code>`)}
+        ${context}
+        ${item("客户端密钥（已脱敏）", `<code>${esc(preview?.api_key_masked || "—")}</code>`)}
+        ${mapParts.length ? item("模型映射", mapParts.map(p=>`<code>${esc(p)}</code>`).join(" / ")) : ""}
+      </div><p class="agent-review-foot"><span>修改前保留原始文件快照，停用时可恢复。</span> <span>${preview?.model_selection ? "已指定聚合模型。" : "使用聚合默认模型。"}</span></p>${agentPoolReady({ ...agent, model: preview?.model_selection || "", aggregation: preview?.aggregation || aggregation }) ? "" : `<p class="agent-review-note">当前聚合模型没有已启用账号。请先配置供应商或选择其他聚合模型。</p>`}</section>`
+    : `<div class="notice">将根据接入前的快照恢复客户端文件。</div>`;
+
+
   const conflictWarn = conflicts.length
     ? `<div class="notice warn">以下文件在接入后被修改过：${esc(conflicts.join("、"))}。默认不会覆盖；确认可覆盖时可强制恢复。</div>` : "";
   $("#agent-dialog-body").innerHTML = `${intro}${conflictWarn}<div class="agent-files">${filesHtml || `<div class="empty">没有需要变更的文件</div>`}</div>`;
@@ -3305,7 +3320,9 @@ function updateChrome(view) {
 
 function setOnline(ok) {
   $("#side-dot").className = "status-dot " + (ok ? "online" : "bad");
-  $("#side-state").textContent = ok ? "在线" : "离线";
+  $("#side-state").textContent = ok ? "网关在线" : "网关离线";
+  const sub = $("#side-pool-state");
+  if (sub) sub.textContent = !ok ? "连接失败" : !state.overview ? "资源池状态未知" : activeAccounts().length === 0 ? "资源池无已启用账号" : activeAccounts().every(a => a.state === "cooldown") ? "已启用账号均在冷却" : "资源池有已启用账号";
 }
 
 function usageQueryParams() {
@@ -3349,8 +3366,9 @@ async function loadUsageData() {
 }
 
 async function loadOverviewData() {
-  const overview = await api("/api/overview");
+  const [overview, agentsData] = await Promise.all([api("/api/overview"), api("/api/agents")]);
   state.overview = overview;
+  state.agentsData = agentsData;
   await loadUsageData();
 }
 
@@ -3369,7 +3387,7 @@ async function ensureQuotaView() {
   await loadQuotaHistory(state.poolWindow, state.poolAxis);
   if (currentView() === "overview") {
     const slot = document.getElementById("quota-slot");
-    if (slot) slot.innerHTML = renderQuota();
+    if (slot && !slot.hidden) slot.innerHTML = renderQuota();
   }
 }
 
@@ -3381,7 +3399,7 @@ async function refreshOfficialQuota(force = false) {
   }
   if (currentView() === "overview") {
     const slot = document.getElementById("quota-slot");
-    if (slot) slot.innerHTML = renderQuota();
+    if (slot && !slot.hidden) slot.innerHTML = renderQuota();
   }
 }
 
@@ -3395,7 +3413,7 @@ async function refreshQuota(force = false) {
     if (tip) { tip.hidden = true; tip.dataset.account = ""; }
     if (currentView() === "overview") {
       const slot = document.getElementById("quota-slot");
-      if (slot) slot.innerHTML = renderQuota();
+      if (slot && !slot.hidden) slot.innerHTML = renderQuota();
     }
   } catch (err) {
     const slot = document.getElementById("quota-slot");
@@ -3425,9 +3443,7 @@ async function refreshViewData({ manual = false, forceQuota = false } = {}) {
         state.forceQuotaRefresh = false;
         await Promise.all([
           (async () => {
-            const overview = await api("/api/overview");
-            state.overview = overview;
-            await loadUsageData();
+            await loadOverviewData();
           })(),
           refreshQuota(force),
         ]);
@@ -3440,8 +3456,9 @@ async function refreshViewData({ manual = false, forceQuota = false } = {}) {
         const slot = document.getElementById("providers-slot");
         if (slot) slot.outerHTML = renderProviders();
       } else if (view === "aggregations") {
-        const data = await api("/api/aggregations");
+        const [data, overview] = await Promise.all([api("/api/aggregations"), api("/api/overview")]);
         state.aggregations = data;
+        state.overview = overview;
         setOnline(true);
         const slot = document.getElementById("aggregations-slot");
         if (slot) slot.outerHTML = renderAggregations();
@@ -3497,8 +3514,9 @@ async function fetchView(view) {
     return renderProviders();
   }
   if (view === "aggregations") {
-    const data = await api("/api/aggregations");
+    const [data, overview] = await Promise.all([api("/api/aggregations"), api("/api/overview")]);
     state.aggregations = data;
+    state.overview = overview;
     setOnline(true);
     return renderAggregations();
   }
@@ -3806,6 +3824,7 @@ async function handleAction(el) {
       const aggregation = agent?.aggregation || "all";
       el.disabled = true;
       try {
+        if (!enabled && !(await checkNewAgentReady(id, model, aggregation))) return;
         const body = enabled ? {} : { model, aggregation };
         const preview = await api(`/api/agents/${encodeURIComponent(id)}/${enabled ? "disable" : "enable"}`, { method: "POST", body: JSON.stringify(body) });
         openAgentDialog(id, enabled ? "disable" : "enable", preview, enabled ? "" : model, aggregation);
@@ -3964,7 +3983,7 @@ function bindEvents() {
     if (tierbendRangeEl) {
       state.tierbendRange = tierbendRangeEl.dataset.tierbendRange;
       const slot = document.getElementById("quota-slot");
-      if (slot) slot.innerHTML = renderQuota();
+      if (slot && !slot.hidden) slot.innerHTML = renderQuota();
       return;
     }
     if (providerUi.modelMenuOpen && !event.target.closest?.(".model-picker")) {
@@ -4175,6 +4194,10 @@ function bindEvents() {
     const btn = $("#agent-confirm-btn");
     if (btn) btn.disabled = true;
     try {
+      if (pending.action === "enable" && !pending.resync && !(await checkNewAgentReady(pending.id, pending.model, pending.aggregation))) {
+        if (btn) btn.disabled = false;
+        return;
+      }
       const payload = { confirm: true, force: Boolean(pending.force) };
       if (pending.action === "enable") {
         payload.model = pending.model || "";
@@ -4362,7 +4385,7 @@ function bindEvents() {
     if (event.target?.id === "pool-view-select") {
       state.poolView = event.target.value === "progress" ? "progress" : "usage";
       const slot = document.getElementById("quota-slot");
-      if (slot) slot.innerHTML = renderQuota();
+      if (slot && !slot.hidden) slot.innerHTML = renderQuota();
       if (state.poolView === "progress") {
         const key = `${state.poolWindow}:month`;
         const cached = state.quotaHistory?.[key];
@@ -4370,7 +4393,7 @@ function bindEvents() {
           await loadQuotaHistory(state.poolWindow, "month");
           if (currentView() === "overview") {
             const next = document.getElementById("quota-slot");
-            if (next) next.innerHTML = renderQuota();
+            if (next && !next.hidden) next.innerHTML = renderQuota();
           }
         }
       }

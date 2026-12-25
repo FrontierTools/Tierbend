@@ -6029,7 +6029,7 @@ async fn api_agents(State(shared): State<SharedState>, headers: HeaderMap) -> Re
         "root_url": root,
         "default_model": state.cfg.aggregation_default_model_name(None),
         "agents": state.agents.cards(),
-        "aggregations": aggregations_json(&state.cfg),
+        "aggregations": aggregations_json(&state.cfg, &state.pool),
         "claude_official_models": crate::agents::claude_official_models_ui(&state.cfg),
     }))
     .into_response()
@@ -6162,7 +6162,45 @@ async fn api_agent_disable(
     }
 }
 
-fn aggregations_json(cfg: &Config) -> Vec<Value> {
+fn aggregation_readiness(
+    cfg: &Config,
+    enabled: &HashSet<String>,
+    id: Option<&str>,
+) -> (usize, Vec<String>) {
+    let allowed: HashSet<String> = cfg
+        .aggregation_accounts(id)
+        .into_iter()
+        .filter(|name| enabled.contains(name))
+        .collect();
+    let mut routed = HashSet::new();
+    let models = cfg
+        .aggregation_models_external(id)
+        .into_iter()
+        .filter(|model| {
+            let resolved = cfg.resolve_model_name(model, id);
+            let Some(route) = cfg.route_for_aggregation(&resolved, id) else {
+                return false;
+            };
+            let mut found = false;
+            for target in &route.targets {
+                if let Some(provider) = cfg.providers.get(&target.provider) {
+                    for account in &provider.accounts {
+                        if allowed.contains(&account.name) {
+                            routed.insert(account.name.clone());
+                            found = true;
+                        }
+                    }
+                }
+            }
+            found
+        })
+        .collect();
+    (routed.len(), models)
+}
+
+fn aggregations_json(cfg: &Config, pool: &Pool) -> Vec<Value> {
+    let enabled = pool.enabled_account_names();
+    let (enabled_count, enabled_models) = aggregation_readiness(cfg, &enabled, None);
     let mut items = Vec::new();
     let all_providers: Vec<String> = cfg.providers.keys().cloned().collect();
     items.push(json!({
@@ -6172,10 +6210,13 @@ fn aggregations_json(cfg: &Config) -> Vec<Value> {
         "providers": all_providers,
         "accounts": {},
         "account_count": cfg.aggregation_accounts(None).len(),
+        "enabled_account_count": enabled_count,
+        "enabled_models": enabled_models,
         "models": cfg.aggregation_models_external(None),
         "default_model": cfg.aggregation_default_model_name(None),
     }));
     for (id, agg) in &cfg.aggregations {
+        let (enabled_count, enabled_models) = aggregation_readiness(cfg, &enabled, Some(id));
         items.push(json!({
             "id": id,
             "name": agg.name,
@@ -6183,6 +6224,8 @@ fn aggregations_json(cfg: &Config) -> Vec<Value> {
             "providers": agg.providers,
             "accounts": agg.accounts,
             "account_count": cfg.aggregation_accounts(Some(id)).len(),
+            "enabled_account_count": enabled_count,
+            "enabled_models": enabled_models,
             "models": cfg.aggregation_models_external(Some(id)),
             "default_model": cfg.aggregation_default_model_name(Some(id)),
         }));
@@ -6215,7 +6258,7 @@ async fn api_aggregations(State(shared): State<SharedState>, headers: HeaderMap)
         })
         .collect();
     Json(json!({
-        "aggregations": aggregations_json(&state.cfg),
+        "aggregations": aggregations_json(&state.cfg, &state.pool),
         "providers": providers,
     }))
     .into_response()

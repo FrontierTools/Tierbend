@@ -1230,6 +1230,8 @@ async fn aggregations_api_scoped_requests_and_agent_injection() {
     assert_eq!(items[0]["id"], "all");
     assert_eq!(items[0]["builtin"], true);
     assert_eq!(items[0]["models"], serde_json::json!(["m-go", "m-ds"]));
+    assert_eq!(items[0]["enabled_models"], serde_json::json!(["m-go", "m-ds"]));
+    assert_eq!(items[0]["enabled_account_count"], items[0]["account_count"]);
     assert_eq!(agg["providers"].as_array().unwrap().len(), 2);
 
     let resp = client
@@ -1241,6 +1243,59 @@ async fn aggregations_api_scoped_requests_and_agent_injection() {
     assert_eq!(resp.status(), 200);
     let created: Value = resp.json().await.unwrap();
     assert_eq!(created["id"], "cheap");
+    let readiness: Value = client
+        .get(url(&proxy, "/api/aggregations"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let scoped = readiness["aggregations"]
+        .as_array().unwrap()
+        .iter()
+        .find(|item| item["id"] == "cheap")
+        .unwrap();
+    assert_eq!(scoped["enabled_models"], json!(["m-ds"]));
+    let ds_accounts = readiness["providers"]
+        .as_array().unwrap()
+        .iter()
+        .find(|p| p["name"] == "ds")
+        .unwrap()["accounts"]
+        .as_array()
+        .unwrap();
+    for account in ds_accounts {
+        assert_eq!(
+            client
+                .post(url(&proxy, &format!("/api/accounts/{}/disable", account.as_str().unwrap())))
+                .send().await.unwrap().status(),
+            200
+        );
+    }
+    let readiness: Value = client
+        .get(url(&proxy, "/api/agents"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let scoped = readiness["aggregations"]
+        .as_array().unwrap()
+        .iter()
+        .find(|item| item["id"] == "cheap")
+        .unwrap();
+    assert_eq!(scoped["models"], json!(["m-ds"]));
+    assert_eq!(scoped["enabled_models"], json!([]));
+    assert_eq!(scoped["enabled_account_count"], 0);
+    for account in ds_accounts {
+        assert_eq!(
+            client
+                .post(url(&proxy, &format!("/api/accounts/{}/enable", account.as_str().unwrap())))
+                .send().await.unwrap().status(),
+            200
+        );
+    }
 
     let scoped_models: Value = client
         .get(url(&proxy, "/agg/cheap/v1/models"))
