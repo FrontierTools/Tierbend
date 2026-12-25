@@ -30,18 +30,22 @@ async fn claude_code_injection_cleans_conflicting_env_and_restores() {
     assert_eq!(injected["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     assert_eq!(injected["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"], "0");
     assert_eq!(injected["hasCompletedOnboarding"], true);
-    // 不再写主模型/四个槽位环境变量：官方模型保持可见并直达 Anthropic
+    // 不再写主模型；四个槽位别名环境变量全部指向聚合池模型 id（子 Agent 走池内调度）
     assert!(injected["env"].get("ANTHROPIC_MODEL").is_none(), "{injected}");
     for key in [
         "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
         "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
         "ANTHROPIC_DEFAULT_OPUS_MODEL",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
-        "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
         "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert_eq!(injected["env"][key], "tb-claude-m-resp[1m]", "{key} in {injected}");
+    }
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME",
     ] {
         assert!(injected["env"].get(key).is_none(), "{key} in {injected}");
     }
@@ -141,12 +145,16 @@ async fn agent_injection_roundtrip_with_temp_home() {
     assert_eq!(claude["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     assert_eq!(claude["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"], "0");
     assert!(claude["env"].get("ANTHROPIC_MODEL").is_none(), "{claude}");
-    assert!(claude["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none(), "{claude}");
-    assert!(claude["env"].get("ANTHROPIC_SMALL_FAST_MODEL").is_none(), "{claude}");
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert_eq!(claude["env"][key], "tb-claude-m-main[1m]", "{key} in {claude}");
+    }
     assert!(claude["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME").is_none(), "{claude}");
-    assert!(claude["env"].get("ANTHROPIC_DEFAULT_SONNET_MODEL").is_none(), "{claude}");
-    assert!(claude["env"].get("ANTHROPIC_DEFAULT_OPUS_MODEL").is_none(), "{claude}");
-    assert!(claude["env"].get("ANTHROPIC_DEFAULT_FABLE_MODEL").is_none(), "{claude}");
     assert_eq!(claude["modelPicker"]["replaceBuiltInOptions"], false);
     let picker_opts = claude["modelPicker"]["options"].as_array().unwrap();
     assert_eq!(picker_opts.len(), 1, "{claude}");
@@ -730,8 +738,15 @@ async fn agent_config_api_haiku_context_and_codex_catalog() {
     assert_eq!(cc_json["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "tb-claude-m-resp[1m]");
     assert_eq!(cc_json["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     assert!(cc_json["env"].get("ANTHROPIC_MODEL").is_none(), "{cc_json}");
-    assert!(cc_json["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none(), "{cc_json}");
-    assert!(cc_json["env"].get("ANTHROPIC_SMALL_FAST_MODEL").is_none(), "{cc_json}");
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+    ] {
+        assert_eq!(cc_json["env"][key], "tb-claude-m-resp[1m]", "{key} in {cc_json}");
+    }
     assert!(cc_json["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME").is_none(), "{cc_json}");
     assert_eq!(cc_json["modelPicker"]["replaceBuiltInOptions"], false);
     let picker = cc_json["modelPicker"]["options"].as_array().unwrap();
@@ -881,14 +896,18 @@ async fn claude_native_model_slot_mappings_code_and_desktop() {
     assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     for key in [
         "ANTHROPIC_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_SONNET_MODEL",
         "ANTHROPIC_DEFAULT_OPUS_MODEL",
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
     ] {
-        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+        assert_eq!(cc["env"][key], "tb-claude-m-chat[1m]", "{key} in {cc}");
     }
     assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
     let picker = cc["modelPicker"]["options"].as_array().unwrap();
@@ -1019,13 +1038,18 @@ async fn claude_slots_default_only_haiku_and_official_option() {
     assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     for key in [
         "ANTHROPIC_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    for key in [
         "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_SONNET_MODEL",
         "ANTHROPIC_DEFAULT_OPUS_MODEL",
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
     ] {
-        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+        assert_eq!(cc["env"][key], "tb-claude-m-resp[1m]", "{key} in {cc}");
     }
     assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
     let picker = cc["modelPicker"]["options"].as_array().unwrap();

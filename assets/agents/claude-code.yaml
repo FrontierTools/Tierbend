@@ -4,7 +4,7 @@ protocol: anthropic
 logo: claude.svg
 base: root
 config_fields: []
-summary: 写入 ~/.claude/settings.json 的 Anthropic 网关地址与密钥；内置官方模型保持可见并直达 Anthropic；聚合池模型以 tb-claude-<别名>[1m] 追加进 /model；子 Agent 默认模型写入 CLAUDE_CODE_SUBAGENT_MODEL + CLAUDE_CODE_SUBAGENT_MODEL_FORCE，指向聚合池模型。
+summary: 写入 ~/.claude/settings.json 的 Anthropic 网关地址与密钥；内置官方模型保持可见并直达 Anthropic；聚合池模型以 tb-claude-<别名>[1m] 追加进 /model；子 Agent 默认模型与 haiku/sonnet/opus/fable 别名环境变量全部指向聚合池模型 id，子 Agent 调用走池内调度。
 targets:
   - path: "{home}/.claude/settings.json"
     format: json
@@ -14,6 +14,11 @@ targets:
       env.ANTHROPIC_AUTH_TOKEN: "{api_key}"
       env.CLAUDE_CODE_SUBAGENT_MODEL: "{claude_subagent_model}"
       env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1"
+      env.ANTHROPIC_DEFAULT_HAIKU_MODEL: "{claude_subagent_model}"
+      env.ANTHROPIC_DEFAULT_SONNET_MODEL: "{claude_subagent_model}"
+      env.ANTHROPIC_DEFAULT_OPUS_MODEL: "{claude_subagent_model}"
+      env.ANTHROPIC_DEFAULT_FABLE_MODEL: "{claude_subagent_model}"
+      env.ANTHROPIC_SMALL_FAST_MODEL: "{claude_subagent_model}"
       env.CLAUDE_CODE_AUTO_MODE_SERVER: "0"
       hasCompletedOnboarding: true
     unset:
