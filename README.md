@@ -135,7 +135,7 @@ Official Claude passthrough is allowed only on a loopback listener. Per request,
 
 ## How to use
 
-### 01 / Download or deploy
+### 01 / Download and install
 
 Get published builds from [Releases](https://github.com/FrontierTools/Tierbend/releases), or build directly from source.
 
@@ -150,21 +150,7 @@ cargo build --release
 
 To build an installer or portable package, run `.\scripts\build-desktop.ps1` (requires Tauri build tooling).
 
-**Docker**
-
-```sh
-git clone https://github.com/FrontierTools/Tierbend.git
-cd Tierbend
-docker compose up -d --build
-```
-
-Open `http://localhost:17523/`. Set `TIERBEND_CLIENT_KEY` and `TIERBEND_DASHBOARD_TOKEN` before startup, or retrieve generated credentials locally:
-
-```sh
-docker exec tierbend cat /data/.tierbend/secrets.json
-```
-
-The dashboard token grants console access; the client key authenticates API requests. Protect credentials and restrict network access to the service.
+> Docker deployment is temporarily paused as of v0.3.45 until it supports independent operation. Use the Windows desktop build for full Tierbend mode.
 
 ### 02 / Pool subscriptions
 
@@ -186,7 +172,6 @@ Using Codex in Tierbend mode as an example:
 | Deployment | Base URL |
 | :--- | :--- |
 | Windows | `http://127.0.0.1:15723/v1` |
-| Docker | `http://127.0.0.1:17523/v1` |
 
 Standard API requests authenticate using the Tierbend client key. Custom aggregations are available at `/agg/{id}/v1`. Health check: `/healthz` on the corresponding port.
 
@@ -195,7 +180,7 @@ Standard API requests authenticate using the Tierbend client key. Custom aggrega
 ## Notes
 
 - Tierbend does not supply model credits. Use authorized provider accounts and subscriptions, subject to their terms.
-- Local data directories: `%APPDATA%\Tierbend\` on Windows; `/data` in Docker. Protect credentials, configuration backups and request databases.
+- Local data directory: `%APPDATA%\Tierbend\` on Windows. Protect credentials, configuration backups and request databases.
 - [Provider presets](assets/config/presets.yaml) · [Agent manifests](assets/agents/) · [Issues](https://github.com/FrontierTools/Tierbend/issues)
 - Contributions welcome. Run `cargo test --no-default-features` and redact diagnostic data before sharing.
 

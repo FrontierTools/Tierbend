@@ -1,7 +1,7 @@
 # Tierbend 项目地图与记忆
 
 > 唯一权威入口：本文件。`CLAUDE.md` 只做项目级入口并 `@AGENTS.md`。
-> 最近核对于：2026-12-25（v0.3.44，Claude Code 子 Agent 模型别名注入）。
+> 最近核对于：2026-12-25（v0.3.45，暂停 Docker 部署）。
 
 ## 1. 一句话定位
 
@@ -34,7 +34,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 | Token 计量与成本 | `src/foundation/usage.rs` | `--test scheduling_pool` / `--lib foundation::usage` |
 | 前端控制台 | `web/index.html`、`web/app.js`、`web/app.css`、`web/i18n_en.json` | 对应网关测试 + UI 手工/CDP 验证 |
 | 桌面壳 / CLI 入口 | `src/main.rs`、`src/lib.rs`、`tauri.conf.json` | `cargo check --no-default-features --tests` |
-| 打包与部署 | `scripts/build-desktop.ps1`、`scripts/build-docker.ps1`、`Dockerfile`、`docker-compose.yml`、`docker/` | 对应构建命令 |
+| 打包与部署 | `scripts/build-desktop.ps1` | 对应构建命令 |
 | 对外说明与协作提示词 | `README.md`、`README.zh-CN.md`、`prompts/easyharness-tierbend*.md` | `cargo test --no-default-features --test structure` |
 
 ## 3. 目录职责
@@ -78,8 +78,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 | `assets/brand/Tierbend.png` | README 与图标的品牌源图 |
 | `gen/schemas/` | Tauri 生成 schema |
 | `prompts/` | Easyharness-Tierbend 中英文协作提示词 |
-| `scripts/` | 桌面与 Docker 构建脚本 |
-| `docker/` `Dockerfile` `docker-compose.yml` | 无头 Docker 部署包 |
+| `scripts/` | Windows 桌面构建脚本 |
 | `README.md` `README.zh-CN.md` | 对外说明（互为语言链接） |
 
 ### 3.3 测试
@@ -124,7 +123,7 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 - 无头：`tierbend serve -c config.yaml` → `run_headless`；校验：`check`；路由：`routes`。
 - 配置查找：显式 `-c` > 当前目录/程序目录及祖先 `config.yaml` > `%APPDATA%\Tierbend\config.yaml`（默认配置模板 `assets/config/default.yaml`）。
 - 运行时文件：`config.yaml`、`config.yaml.bak`、`tierbend.db`（WAL/SHM）、`.tierbend/secrets.json`、`.tierbend/agents.json`、`.tierbend/tierbend.lock`。
-- 端口：仓库默认配置 `15723`（Windows）；Docker 显式 `17523`。
+- 端口：仓库默认配置 `15723`（Windows）。
 - 路由：`/` 控制台、`/v1/*` API、`/agg/{agg}/v1/*` 聚合入口、`/api/*` 管理 API（panel token + Host/Origin 校验）、`/healthz`。
 - 环境变量：`TIERBEND_HOME`、`TIERBEND_AGENTS_DIR`、`TIERBEND_LOCALAPPDATA`、`TIERBEND_APPDATA`、`TIERBEND_CODEX_OFFICIAL_BASE`、`TIERBEND_CLAUDE_OFFICIAL_BASE`、`TIERBEND_CLAUDE_USAGE_URL`、`TIERBEND_CODEX_USAGE_URL`、`TIERBEND_CODEX_RESET_CREDITS_URL`。
 
@@ -138,8 +137,8 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
   - 单模块：`cargo test --no-default-features --lib foundation::network`（模块名按需替换）
   - 结构/文档守卫：`cargo test --no-default-features --test structure`
 - 全量（跨模块、公共行为或发版前）：`cargo test --no-default-features`；Windows 内存紧张时加 `CARGO_BUILD_JOBS=1`。
-- 构建：`cargo build --release`；桌面安装包 `.\scripts\build-desktop.ps1`；Docker `.\scripts\build-docker.ps1` 或 `docker compose up -d --build`。
-- 最近实际基线（2026-12-25，v0.3.44）：`cargo test --no-default-features --locked` 通过（71 单元 + 75 业务集成 + 7 结构守卫，共 153 项，0 失败）。
+- 构建：`cargo build --release`；桌面安装包 `.\scripts\build-desktop.ps1`。
+- 最近实际基线（2026-12-25，v0.3.45）：`cargo test --no-default-features --locked` 通过（71 单元 + 75 业务集成 + 7 结构守卫，共 153 项，0 失败）。
 - 只做文档/地图维护不跑全量测试；引用基线时注明日期，不把旧记录伪装成本次运行。
 
 ## 7. 禁区与注意事项
@@ -149,14 +148,14 @@ Tierbend 是本地多厂商、多账号 API 聚合池：对外暴露一个 `/v1`
 - 管理 API 必须保留 panel token、Host/Origin/Sec-Fetch-Site 校验。
 - 公开接口（`/v1`、`/agg`、`/api`）保持兼容，字段只增不删；改动同步测试与 README。
 - `web/app.js`、`web/index.html` 统一 LF；`assets/brand/Tierbend.png` 是品牌源图，不要删除或随手格式化。
-- 资源嵌入使用相对路径 `include_str!/include_bytes!`；移动资源必须同步 `src/gateway/server.rs`、`src/foundation/config.rs`、`src/foundation/i18n.rs`、`src/main.rs`、`tauri.conf.json`、`Dockerfile`、`README*.md`。
+- 资源嵌入使用相对路径 `include_str!/include_bytes!`；移动资源必须同步 `src/gateway/server.rs`、`src/foundation/config.rs`、`src/foundation/i18n.rs`、`src/main.rs`、`tauri.conf.json`、`README*.md`。
 - 新增源码放在对应域目录并登记到该域 `mod.rs`；新增 Agent 只改 `assets/agents/*.yaml` 并登记 `gateway/agents.rs` 的 `BUILTIN_AGENTS`；新增 Logo 同步 `web/logos/` 与 `server.rs` 路由表。
 
 ## 8. 当前状态与下一步
 
-- 当前版本：v0.3.44（2026-12-25）。
-- 本次变更：Claude Code 接入将 haiku、sonnet、opus、fable 及 small-fast 模型别名统一映射至选定的聚合池子模型；保留官方模型直通能力，Claude Desktop 子 Agent 仍跟随主模型。中英文 README 已同步别名配置与实际路由验证说明。
-- 基线：v0.3.44 全量测试 153 项通过（71 单元 + 75 业务集成 + 7 结构守卫）；其中 `agents_flow` 12/12、`gateway_api` 25/25。实际 Claude Code 客户端的主子模型路由仍需升级后在真实会话核对。
+- 当前版本：v0.3.45（2026-12-25）。
+- 本次变更：暂停 Docker 构建及部署入口；保留 Windows 桌面、CLI、Agent 注入及套餐池。上一版 Claude Code 接入将 haiku、sonnet、opus、fable 及 small-fast 模型别名统一映射至选定的聚合池子模型；保留官方模型直通能力，Claude Desktop 子 Agent 仍跟随主模型。中英文 README 已同步别名配置与实际路由验证说明。
+- 基线：v0.3.45 全量测试 153 项通过（71 单元 + 75 业务集成 + 7 结构守卫）；其中 `agents_flow` 12/12、`gateway_api` 25/25。实际 Claude Code 客户端的主子模型路由仍需升级后在真实会话核对。
 - 待办/搁置：资源池精准额度适配、更多官方额度适配器、Gemini CLI 原生入站等 README 中列出的后续事项。
 
 ## 9. 跨会话协作约定

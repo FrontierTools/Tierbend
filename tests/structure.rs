@@ -333,25 +333,9 @@ fn build_and_packaging_configs_point_at_existing_paths() {
         );
     }
 
-    let dockerfile = read("Dockerfile");
-    for line in dockerfile.lines() {
-        let line = line.trim();
-        let src = if let Some(rest) = line.strip_prefix("COPY ") {
-            let parts: Vec<&str> = rest.split_whitespace().collect();
-            parts.get(1).copied()
-        } else if line.starts_with("&& cp ") {
-            line.split_whitespace().nth(2)
-        } else {
-            None
-        };
-        let Some(src) = src else { continue };
-        if src.starts_with('/') || src.starts_with("target/") || src.starts_with('-') {
-            continue;
-        }
-        assert!(
-            root().join(src).exists(),
-            "Dockerfile 引用了不存在的路径: {src}"
-        );
+    // Docker deployment is paused until independent operation is supported.
+    for file in ["Dockerfile", "docker-compose.yml", "scripts/build-docker.ps1", "docker/entrypoint.sh", ".dockerignore"] {
+        assert!(!root().join(file).exists(), "Paused Docker build entry point remains: {file}");
     }
 
     let agents_src = read("src/gateway/agents.rs");

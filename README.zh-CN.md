@@ -135,7 +135,7 @@ Claude 官方直通仅允许本机回环监听。Tierbend 按次只读本机 `~/
 
 ## How to use
 
-### 01 / 下载或部署
+### 01 / 下载安装
 
 可从 [Releases](https://github.com/FrontierTools/Tierbend/releases) 获取已发布版本，也可直接从源码构建。
 
@@ -150,21 +150,7 @@ cargo build --release
 
 需要安装包或便携版，可执行 `.\scripts\build-desktop.ps1`（需要 Tauri 构建工具链）。
 
-**Docker 部署**
-
-```sh
-git clone https://github.com/FrontierTools/Tierbend.git
-cd Tierbend
-docker compose up -d --build
-```
-
-打开 `http://localhost:17523/`。启动前可设置 `TIERBEND_CLIENT_KEY` 和 `TIERBEND_DASHBOARD_TOKEN`，未设置时可在本机读取自动生成的凭据：
-
-```sh
-docker exec tierbend cat /data/.tierbend/secrets.json
-```
-
-Dashboard Token 用于管理面板，Client Key 用于 API 请求认证。请妥善保管凭据，限制服务的网络访问范围。
+> 自 v0.3.45 起暂停 Docker 部署，待具备完整独立运行能力后恢复。完整 Tierbend 模式请使用 Windows 桌面版。
 
 ### 02 / 聚合套餐
 
@@ -186,7 +172,6 @@ Dashboard Token 用于管理面板，Client Key 用于 API 请求认证。请妥
 | 部署 | Base URL |
 | :--- | :--- |
 | Windows | `http://127.0.0.1:15723/v1` |
-| Docker | `http://127.0.0.1:17523/v1` |
 
 普通 API 请求使用 Tierbend 的 Client Key。自定义聚合入口为 `/agg/{id}/v1`；服务健康检查为对应端口的 `/healthz`。
 
@@ -195,7 +180,7 @@ Dashboard Token 用于管理面板，Client Key 用于 API 请求认证。请妥
 ## Notes
 
 - Tierbend 不提供模型额度，请使用获授权的供应商账号与套餐，并遵守各服务条款。
-- 本地数据目录：Windows `%APPDATA%\Tierbend\`，Docker `/data`。勿公开密钥、配置备份及请求数据库。
+- 本地数据目录：Windows `%APPDATA%\Tierbend\`。勿公开密钥、配置备份及请求数据库。
 - [供应商预设](assets/config/presets.yaml) · [Agent 接入清单](assets/agents/) · [Issues](https://github.com/FrontierTools/Tierbend/issues)
 - 欢迎贡献代码；测试命令 `cargo test --no-default-features`，提交诊断信息前请脱敏。
 
