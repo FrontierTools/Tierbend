@@ -1339,14 +1339,18 @@ aggregations:
     assert_eq!(cc["env"]["CLAUDE_CODE_SUBAGENT_MODEL_FORCE"], "1");
     for key in [
         "ANTHROPIC_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+    ] {
+        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+    }
+    for key in [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
         "ANTHROPIC_DEFAULT_SONNET_MODEL",
         "ANTHROPIC_DEFAULT_OPUS_MODEL",
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
     ] {
-        assert!(cc["env"].get(key).is_none(), "{key} in {cc}");
+        assert_eq!(cc["env"][key], "tb-claude-m-ds[1m]", "{key} in {cc}");
     }
     assert_eq!(cc["modelPicker"]["replaceBuiltInOptions"], false);
     let cc_picker = cc["modelPicker"]["options"].as_array().unwrap();

@@ -3882,7 +3882,7 @@ dependencies = [
 
 [[package]]
 name = "tierbend"
-version = "0.3.43"
+version = "0.3.44"
 dependencies = [
  "anyhow",
  "axum",

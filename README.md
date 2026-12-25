@@ -125,7 +125,9 @@ This is a recommended pairing, not a vendor lock-in. Choose models and subscript
 | Claude Desktop | Since v0.3.43, official and pool models coexist; subagents follow the main model and cannot yet be bound independently |
 | OpenCode, ZCode and other clients | Pooled API access through integration manifests; separate lead/subagent models depend on client support |
 
-Claude Code exposes pool aliases as `tb-claude-<alias>[1m]`; its default subagent is configured via `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. Claude Desktop exposes aliases as `claude-fable-tb-<six digits>`, displayed as provider / model, and requires a full restart after configuration changes.
+Claude Code exposes pool aliases as `tb-claude-<alias>[1m]`; its default subagent is configured via `CLAUDE_CODE_SUBAGENT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. Since v0.3.44, the integration also injects `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_FABLE_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`, all pointing to the selected pool model ID. The main model is not forced via `ANTHROPIC_MODEL`; select an explicit official model for the lead rather than a remapped shorthand alias. After upgrading, reapply the Claude Code integration and verify the actual lead/subagent routes in a new session.
+
+Claude Desktop exposes aliases as `claude-fable-tb-<six digits>`, displayed as provider / model, and requires a full restart after configuration changes.
 
 Official Claude passthrough is allowed only on a loopback listener. Per request, Tierbend reads the local accessToken from `~/.claude/.credentials.json` for official forwarding without saving, refreshing or logging it. Missing credentials return 401; a non-loopback listener returns 403. Neither condition falls back to the pool. Claude Desktop and Antigravity integrations are experimental.
 

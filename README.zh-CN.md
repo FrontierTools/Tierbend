@@ -125,7 +125,9 @@ flowchart TD
 | Claude Desktop | v0.3.43 起官方模型与聚合模型并存；子 Agent 跟随主模型，尚不能独立绑定 |
 | OpenCode、ZCode 等其他客户端 | 按接入清单提供聚合 API；主子模型分离取决于客户端能力 |
 
-Claude Code 的池内模型别名为 `tb-claude-<别名>[1m]`，默认子模型由 `CLAUDE_CODE_SUBAGENT_MODEL` 与 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 配置。Claude Desktop 池内模型别名为 `claude-fable-tb-<6位数字>`，显示为供应商 / 模型，变更后须完全重启。
+Claude Code 的池内模型别名为 `tb-claude-<别名>[1m]`，默认子模型通过 `CLAUDE_CODE_SUBAGENT_MODEL` 与 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` 配置。自 v0.3.44 起，接入时还会将 `ANTHROPIC_DEFAULT_HAIKU_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_FABLE_MODEL` 和 `ANTHROPIC_SMALL_FAST_MODEL` 统一指向选定的池内模型 ID。不强制设置 `ANTHROPIC_MODEL`；主 Agent 应明确选择官方模型，而非已重映射的简写别名。升级后重新应用 Claude Code 接入配置，并在新会话中验证主、子 Agent 的实际路由。
+
+Claude Desktop 池内模型别名为 `claude-fable-tb-<6位数字>`，显示为供应商 / 模型，变更后须完全重启。
 
 Claude 官方直通仅允许本机回环监听。Tierbend 按次只读本机 `~/.claude/.credentials.json` 的 accessToken 用于官方转发，不保存、不刷新、不记录该凭据；无凭据时返回 401，非回环监听返回 403，不回退到套餐池。Claude Desktop、Antigravity 接入属于实验性功能。
 
